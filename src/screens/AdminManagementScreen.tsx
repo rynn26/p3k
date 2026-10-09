@@ -40,6 +40,7 @@ interface AdminManagementScreenProps {
   onLogout: () => void;
   lang?: 'ID' | 'ENG';
   initialTabIndex?: number;
+  currentUserProfile?: UserProfile | null;
 }
 
 export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
@@ -47,8 +48,16 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   onLogout,
   lang = 'ID',
   initialTabIndex = 0,
+  currentUserProfile = null,
 }) => {
   const isEng = lang === 'ENG';
+
+  // Multi-tenant / Role context
+  const isPic = currentUserProfile?.role === 'pic';
+  const userCompany = (currentUserProfile?.company_name || '').trim();
+  const [selectedReportCompany, setSelectedReportCompany] = useState<string>(
+    isPic && userCompany ? userCompany : 'Semua'
+  );
 
   // Tabs: 0: Instansi, 1: Unit Kerja, 2: Pekerja, 3: Asesmen & Rumus, 4: Master K3
   const [activeTab, setActiveTab] = useState<number>(initialTabIndex);
@@ -65,7 +74,9 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [companySearch, setCompanySearch] = useState<string>('');
   const [deptSearch, setDeptSearch] = useState<string>('');
   const [workerSearch, setWorkerSearch] = useState<string>('');
-  const [filterWorkerCompany, setFilterWorkerCompany] = useState<string>('Semua');
+  const [filterWorkerCompany, setFilterWorkerCompany] = useState<string>(
+    isPic && userCompany ? userCompany : 'Semua'
+  );
 
   // Modals state
   const [showCompanyModal, setShowCompanyModal] = useState<boolean>(false);
@@ -93,9 +104,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         workers,
         rebaAssessments,
         nbmAssessments,
+        companyFilter: selectedReportCompany,
         lang,
       });
-      setToastMsg(isEng ? 'Master Excel data exported successfully!' : 'Seluruh data berhasil diekspor ke Excel!');
+      const tag = selectedReportCompany === 'Semua' ? '' : ` (${selectedReportCompany})`;
+      setToastMsg(isEng ? `Master Excel data exported successfully!${tag}` : `Seluruh data berhasil diekspor ke Excel!${tag}`);
       setShowExportModal(false);
       setTimeout(() => setToastMsg(null), 3000);
     } catch (err) {
@@ -113,9 +126,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         workers,
         rebaAssessments,
         nbmAssessments,
+        companyFilter: selectedReportCompany,
         lang,
       });
-      setToastMsg(isEng ? 'Data exported to Excel successfully!' : 'Data berhasil diekspor ke Excel!');
+      const tag = selectedReportCompany === 'Semua' ? '' : ` (${selectedReportCompany})`;
+      setToastMsg(isEng ? `Data exported to Excel successfully!${tag}` : `Data berhasil diekspor ke Excel!${tag}`);
       setShowExportModal(false);
       setTimeout(() => setToastMsg(null), 3000);
     } catch (err) {
@@ -3720,172 +3735,255 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
               </button>
             </div>
 
-            {/* Export Option Cards */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
-              {/* Option 1: Master All Data */}
-              <button
-                type="button"
-                onClick={handleExportAll}
-                style={{
-                  padding: '14px',
-                  borderRadius: 14,
-                  border: '2px solid #107C41',
-                  backgroundColor: '#F0FDF4',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
-                    <span style={{ fontSize: 13.5, fontWeight: 800, color: '#107C41' }}>
-                      {isEng ? '📊 All Data (Master Multi-Sheet)' : '📊 Semua Data (Master Multi-Sheet)'}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: 9.5,
-                        fontWeight: 800,
-                        backgroundColor: '#107C41',
-                        color: '#FFFFFF',
-                        padding: '1px 6px',
-                        borderRadius: 4,
-                      }}
-                    >
-                      {isEng ? 'RECOMMENDED' : 'LENGKAP'}
-                    </span>
-                  </div>
-                  <div style={{ fontSize: 11, color: '#334155', lineHeight: 1.35 }}>
-                    {isEng
-                      ? 'Single workbook with 4 sheets: Workers, REBA, NBM, and Companies & Units'
-                      : '1 file Excel berisi 4 Sheet lengkap: Pekerja, Asesmen REBA, NBM, serta Instansi & Unit'}
-                  </div>
+            {/* Multi-Tenant Company Scope Selector */}
+            <div
+              style={{
+                backgroundColor: isPic ? '#F0FDF4' : '#F8FAFC',
+                border: `1.5px solid ${isPic ? '#86EFAC' : '#E2E8F0'}`,
+                borderRadius: 14,
+                padding: '12px 14px',
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: '#0F172A' }}>
+                    {isEng ? '🏢 Data Scope / Company' : '🏢 Lingkup Data Perusahaan'}
+                  </span>
+                  <span
+                    style={{
+                      fontSize: 9.5,
+                      fontWeight: 800,
+                      backgroundColor: isPic ? '#16A34A' : '#0284C7',
+                      color: '#FFFFFF',
+                      padding: '1px 6px',
+                      borderRadius: 4,
+                    }}
+                  >
+                    {isPic ? 'HAK AKSES PIC (TERKUNCI)' : 'ADMIN GLOBAL'}
+                  </span>
                 </div>
-                <ChevronRight size={18} color="#107C41" />
-              </button>
+              </div>
 
-              {/* Option 2: Workers Only */}
-              <button
-                type="button"
-                onClick={() => handleExportCategory('workers')}
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: '#FFFFFF',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
-                    {isEng ? '👷 Workers Data Only' : '👷 Data Pekerja Saja'}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: '#64748B' }}>
+              {isPic ? (
+                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#15803D' }}>
+                  🔒 {userCompany || 'Perusahaan PIC'}
+                  <div style={{ fontSize: 10.5, fontWeight: 500, color: '#475569', marginTop: 2 }}>
                     {isEng
-                      ? `Profiles, employee IDs, departments, age, and contact details (${workers.length} workers)`
-                      : `Profil, NIK, jabatan, departemen, usia, dan data diri (${workers.length} pekerja)`}
+                      ? 'Reports are restricted strictly to your company data.'
+                      : 'Penarikan data laporan diisolasi khusus untuk data perusahaan Anda.'}
                   </div>
                 </div>
-                <ChevronRight size={18} color="#64748B" />
-              </button>
-
-              {/* Option 3: REBA Only */}
-              <button
-                type="button"
-                onClick={() => handleExportCategory('reba')}
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: '#FFFFFF',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
-                    {isEng ? '📋 REBA Assessments Only' : '📋 Hasil Asesmen REBA Saja'}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: '#64748B' }}>
-                    {isEng
-                      ? `Detailed posture scores, Risk Levels & Action recommendations (${rebaAssessments.length} records)`
-                      : `Skor postur A/B/C, skor akhir, tingkat risiko & rekomendasi tindakan (${rebaAssessments.length} asesmen)`}
-                  </div>
-                </div>
-                <ChevronRight size={18} color="#64748B" />
-              </button>
-
-              {/* Option 4: NBM Only */}
-              <button
-                type="button"
-                onClick={() => handleExportCategory('nbm')}
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: '#FFFFFF',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
-                    {isEng ? '🩺 NBM Survey Assessments Only' : '🩺 Hasil Asesmen NBM Saja'}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: '#64748B' }}>
-                    {isEng
-                      ? `Musculoskeletal pain symptoms, total score & risk classification (${nbmAssessments.length} records)`
-                      : `Survei 28 keluhan otot rangka, total skor & klasifikasi risiko (${nbmAssessments.length} asesmen)`}
-                  </div>
-                </div>
-                <ChevronRight size={18} color="#64748B" />
-              </button>
-
-              {/* Option 5: Companies & Units */}
-              <button
-                type="button"
-                onClick={() => handleExportCategory('companies')}
-                style={{
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  border: '1px solid #E2E8F0',
-                  backgroundColor: '#FFFFFF',
-                  textAlign: 'left',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  transition: 'all 0.15s ease',
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
-                    {isEng ? '🏢 Companies & Departments' : '🏢 Data Instansi & Unit Kerja'}
-                  </div>
-                  <div style={{ fontSize: 10.5, color: '#64748B' }}>
-                    {isEng
-                      ? `Company directory, PIC, contact information & registered units (${companies.length} companies)`
-                      : `Direktori perusahaan, PIC K3, kontak & unit departemen (${companies.length} instansi)`}
-                  </div>
-                </div>
-                <ChevronRight size={18} color="#64748B" />
-              </button>
+              ) : (
+                <select
+                  value={selectedReportCompany}
+                  onChange={(e) => setSelectedReportCompany(e.target.value)}
+                  style={{
+                    width: '100%',
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #CBD5E1',
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: '#0F172A',
+                    backgroundColor: '#FFFFFF',
+                  }}
+                >
+                  <option value="Semua">
+                    {isEng ? '🌐 All Companies (Global / Complete)' : '🌐 Semua Perusahaan (Global / Lengkap)'}
+                  </option>
+                  {companies.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      🏢 {c.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
+
+            {/* Export Option Cards */}
+            {(() => {
+              const isFiltered = selectedReportCompany !== 'Semua' && selectedReportCompany.trim() !== '';
+              const targetLower = selectedReportCompany.toLowerCase().trim();
+              const fWorkers = isFiltered
+                ? workers.filter((w) => (w.company_name || '').toLowerCase().trim() === targetLower)
+                : workers;
+              const fReba = isFiltered
+                ? rebaAssessments.filter((r) => (r.company_name || r.profiles?.company_name || '').toLowerCase().trim() === targetLower)
+                : rebaAssessments;
+              const fNbm = isFiltered
+                ? nbmAssessments.filter((n) => (n.company_name || n.profiles?.company_name || '').toLowerCase().trim() === targetLower)
+                : nbmAssessments;
+              const targetLabel = isFiltered ? selectedReportCompany : (isEng ? 'All Companies' : 'Semua Perusahaan');
+
+              return (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
+                  {/* Option 1: Master All Data */}
+                  <button
+                    type="button"
+                    onClick={handleExportAll}
+                    style={{
+                      padding: '14px',
+                      borderRadius: 14,
+                      border: '2px solid #107C41',
+                      backgroundColor: '#F0FDF4',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 3 }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 800, color: '#107C41' }}>
+                          {isEng ? '📊 All Data (Master Multi-Sheet)' : '📊 Semua Data (Master Multi-Sheet)'}
+                        </span>
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 800,
+                            backgroundColor: '#107C41',
+                            color: '#FFFFFF',
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                          }}
+                        >
+                          {isFiltered ? targetLabel : (isEng ? 'RECOMMENDED' : 'LENGKAP')}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11, color: '#334155', lineHeight: 1.35 }}>
+                        {isEng
+                          ? `Single workbook with 4 sheets for ${targetLabel}`
+                          : `1 file Excel berisi 4 Sheet lengkap untuk ${targetLabel}`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#107C41" />
+                  </button>
+
+                  {/* Option 2: Workers Only */}
+                  <button
+                    type="button"
+                    onClick={() => handleExportCategory('workers')}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
+                        {isEng ? '👷 Workers Data Only' : '👷 Data Pekerja Saja'}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#64748B' }}>
+                        {isEng
+                          ? `Profiles and department details (${fWorkers.length} workers in ${targetLabel})`
+                          : `Profil, NIK, jabatan & unit kerja (${fWorkers.length} pekerja di ${targetLabel})`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#64748B" />
+                  </button>
+
+                  {/* Option 3: REBA Only */}
+                  <button
+                    type="button"
+                    onClick={() => handleExportCategory('reba')}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
+                        {isEng ? '📋 REBA Assessments Only' : '📋 Hasil Asesmen REBA Saja'}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#64748B' }}>
+                        {isEng
+                          ? `Detailed posture scores & action items (${fReba.length} records in ${targetLabel})`
+                          : `Skor postur A/B/C, skor akhir & rekomendasi tindakan (${fReba.length} asesmen di ${targetLabel})`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#64748B" />
+                  </button>
+
+                  {/* Option 4: NBM Only */}
+                  <button
+                    type="button"
+                    onClick={() => handleExportCategory('nbm')}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
+                        {isEng ? '🩺 NBM Survey Assessments Only' : '🩺 Hasil Asesmen NBM Saja'}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#64748B' }}>
+                        {isEng
+                          ? `Musculoskeletal pain symptoms (${fNbm.length} records in ${targetLabel})`
+                          : `Survei 28 keluhan otot rangka (${fNbm.length} asesmen di ${targetLabel})`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#64748B" />
+                  </button>
+
+                  {/* Option 5: Companies & Units */}
+                  <button
+                    type="button"
+                    onClick={() => handleExportCategory('companies')}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
+                        {isEng ? '🏢 Companies & Departments' : '🏢 Data Instansi & Unit Kerja'}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#64748B' }}>
+                        {isEng
+                          ? `Company directory & registered units (${targetLabel})`
+                          : `Direktori perusahaan, PIC & unit departemen (${targetLabel})`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#64748B" />
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* Footer Close */}
             <button

@@ -130,11 +130,11 @@ export const WorkerProfileScreen: React.FC<WorkerProfileScreenProps> = ({
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {profile?.role === 'admin' && onOpenAdmin && (
+            {(profile?.role === 'admin' || profile?.role === 'pic') && onOpenAdmin && (
               <button
                 onClick={onOpenAdmin}
                 type="button"
-                title={isEng ? 'OHS Admin Panel' : 'Panel Administrator'}
+                title={isEng ? (profile?.role === 'pic' ? 'OHS PIC Panel' : 'OHS Admin Panel') : (profile?.role === 'pic' ? 'Panel PIC Perusahaan' : 'Panel Administrator')}
                 style={{
                   width: 38,
                   height: 38,

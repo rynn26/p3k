@@ -7,6 +7,7 @@ export interface ExportExcelParams {
   workers: UserProfile[];
   rebaAssessments: any[];
   nbmAssessments: any[];
+  companyFilter?: string;
   lang?: 'ID' | 'ENG';
 }
 
@@ -50,7 +51,7 @@ export function formatWorkersForExcel(workers: UserProfile[], isEng: boolean = f
     [isEng ? 'Company / Institution' : 'Instansi / Perusahaan']: w.company_name || '-',
     [isEng ? 'Department / Unit' : 'Departemen / Unit Kerja']: w.department_name || '-',
     [isEng ? 'Job Position' : 'Jabatan / Posisi']: w.job_role || '-',
-    [isEng ? 'System Role' : 'Peran Sistem']: w.role === 'admin' ? 'Administrator' : 'Pekerja (User)',
+    [isEng ? 'System Role' : 'Peran Sistem']: w.role === 'admin' ? 'Administrator' : (w.role === 'pic' ? 'PIC Perusahaan' : 'Pekerja (User)'),
     [isEng ? 'Gender' : 'Jenis Kelamin']: w.gender === 'male' || w.gender === 'Laki-laki' ? 'Laki-laki' : (w.gender === 'female' || w.gender === 'Perempuan' ? 'Perempuan' : (w.gender || '-')),
     [isEng ? 'Age' : 'Usia']: calculateAge(w.birth_date),
     [isEng ? 'Birth Date' : 'Tanggal Lahir']: w.birth_date ? formatDate(w.birth_date).split(' ')[0] : '-',
@@ -180,6 +181,13 @@ export function formatCompaniesForExcel(
   });
 }
 
+function cleanCompanyName(name?: string): string {
+  if (!name || !name.trim() || name.trim().toLowerCase() === 'semua') {
+    return 'Semua_Perusahaan';
+  }
+  return name.trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
+}
+
 /**
  * Export Semua Data ke satu file Excel multi-sheet (.xlsx)
  */
@@ -187,31 +195,61 @@ export function exportAllDataToExcel(params: ExportExcelParams) {
   const isEng = params.lang === 'ENG';
   const wb = XLSX.utils.book_new();
 
+  const isFiltered = !!(params.companyFilter && params.companyFilter.trim() && params.companyFilter.trim().toLowerCase() !== 'semua');
+  const targetLower = (params.companyFilter || '').trim().toLowerCase();
+
+  const filteredWorkers = isFiltered
+    ? params.workers.filter((w) => (w.company_name || '').trim().toLowerCase() === targetLower)
+    : params.workers;
+
+  const filteredReba = isFiltered
+    ? params.rebaAssessments.filter((r) => {
+        const c = (r.company_name || r.profiles?.company_name || '').trim().toLowerCase();
+        return c === targetLower;
+      })
+    : params.rebaAssessments;
+
+  const filteredNbm = isFiltered
+    ? params.nbmAssessments.filter((n) => {
+        const c = (n.company_name || n.profiles?.company_name || '').trim().toLowerCase();
+        return c === targetLower;
+      })
+    : params.nbmAssessments;
+
+  const filteredCompanies = isFiltered
+    ? params.companies.filter((c) => (c.name || '').trim().toLowerCase() === targetLower)
+    : params.companies;
+
+  const filteredDepts = isFiltered
+    ? params.departments.filter((d) => (d.company_name || '').trim().toLowerCase() === targetLower)
+    : params.departments;
+
   // 1. Sheet Data Pekerja
-  const workersData = formatWorkersForExcel(params.workers, isEng);
+  const workersData = formatWorkersForExcel(filteredWorkers, isEng);
   const wsWorkers = XLSX.utils.json_to_sheet(workersData.length > 0 ? workersData : [{ Info: 'Tidak ada data pekerja' }]);
   XLSX.utils.book_append_sheet(wb, wsWorkers, isEng ? 'Workers Data' : 'Data Pekerja');
 
   // 2. Sheet Asesmen REBA
-  const rebaData = formatRebaForExcel(params.rebaAssessments, params.workers, isEng);
+  const rebaData = formatRebaForExcel(filteredReba, filteredWorkers, isEng);
   const wsReba = XLSX.utils.json_to_sheet(rebaData.length > 0 ? rebaData : [{ Info: 'Tidak ada data asesmen REBA' }]);
   XLSX.utils.book_append_sheet(wb, wsReba, isEng ? 'REBA Assessments' : 'Asesmen REBA');
 
   // 3. Sheet Asesmen NBM
-  const nbmData = formatNbmForExcel(params.nbmAssessments, params.workers, isEng);
+  const nbmData = formatNbmForExcel(filteredNbm, filteredWorkers, isEng);
   const wsNbm = XLSX.utils.json_to_sheet(nbmData.length > 0 ? nbmData : [{ Info: 'Tidak ada data asesmen NBM' }]);
   XLSX.utils.book_append_sheet(wb, wsNbm, isEng ? 'NBM Assessments' : 'Asesmen NBM');
 
   // 4. Sheet Instansi & Unit Kerja
-  const compData = formatCompaniesForExcel(params.companies, params.departments, isEng);
+  const compData = formatCompaniesForExcel(filteredCompanies, filteredDepts, isEng);
   const wsComp = XLSX.utils.json_to_sheet(compData.length > 0 ? compData : [{ Info: 'Tidak ada data instansi' }]);
   XLSX.utils.book_append_sheet(wb, wsComp, isEng ? 'Companies & Depts' : 'Instansi & Unit');
 
-  // File naming with current timestamp
+  // File naming with current timestamp & company tag
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, '0');
   const dateSuffix = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
-  const fileName = `HERU_K3_Master_Data_${dateSuffix}.xlsx`;
+  const compTag = cleanCompanyName(params.companyFilter);
+  const fileName = `HERU_K3_Master_${compTag}_${dateSuffix}.xlsx`;
 
   XLSX.writeFile(wb, fileName);
 }
@@ -228,36 +266,66 @@ export function exportSingleCategoryToExcel(
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, '0');
   const dateSuffix = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+  const compTag = cleanCompanyName(params.companyFilter);
+
+  const isFiltered = !!(params.companyFilter && params.companyFilter.trim() && params.companyFilter.trim().toLowerCase() !== 'semua');
+  const targetLower = (params.companyFilter || '').trim().toLowerCase();
+
+  const filteredWorkers = isFiltered
+    ? params.workers.filter((w) => (w.company_name || '').trim().toLowerCase() === targetLower)
+    : params.workers;
+
+  const filteredReba = isFiltered
+    ? params.rebaAssessments.filter((r) => {
+        const c = (r.company_name || r.profiles?.company_name || '').trim().toLowerCase();
+        return c === targetLower;
+      })
+    : params.rebaAssessments;
+
+  const filteredNbm = isFiltered
+    ? params.nbmAssessments.filter((n) => {
+        const c = (n.company_name || n.profiles?.company_name || '').trim().toLowerCase();
+        return c === targetLower;
+      })
+    : params.nbmAssessments;
+
+  const filteredCompanies = isFiltered
+    ? params.companies.filter((c) => (c.name || '').trim().toLowerCase() === targetLower)
+    : params.companies;
+
+  const filteredDepts = isFiltered
+    ? params.departments.filter((d) => (d.company_name || '').trim().toLowerCase() === targetLower)
+    : params.departments;
 
   let fileName = '';
 
   switch (category) {
     case 'workers': {
-      const data = formatWorkersForExcel(params.workers, isEng);
+      const data = formatWorkersForExcel(filteredWorkers, isEng);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'Workers Data' : 'Data Pekerja');
-      fileName = `HERU_Data_Pekerja_${dateSuffix}.xlsx`;
+      fileName = `HERU_Pekerja_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
     case 'reba': {
-      const data = formatRebaForExcel(params.rebaAssessments, params.workers, isEng);
+      const data = formatRebaForExcel(filteredReba, filteredWorkers, isEng);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'REBA Assessments' : 'Asesmen REBA');
-      fileName = `HERU_Asesmen_REBA_${dateSuffix}.xlsx`;
+      fileName = `HERU_REBA_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
     case 'nbm': {
-      const data = formatNbmForExcel(params.nbmAssessments, params.workers, isEng);
+      const data = formatNbmForExcel(filteredNbm, filteredWorkers, isEng);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'NBM Assessments' : 'Asesmen NBM');
-      fileName = `HERU_Asesmen_NBM_${dateSuffix}.xlsx`;
+      fileName = `HERU_NBM_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
     case 'companies': {
-      const data = formatCompaniesForExcel(params.companies, params.departments, isEng);
+      const data = formatCompaniesForExcel(filteredCompanies, filteredDepts, isEng);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'Companies & Depts' : 'Instansi & Unit');
-      fileName = `HERU_Instansi_Unit_${dateSuffix}.xlsx`;
+      fileName = `HERU_Instansi_Unit_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
   }

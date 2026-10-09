@@ -251,12 +251,12 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
               </span>
             </div>
 
-            {/* Admin Panel Button (Matches Flutter) */}
-            {profile?.role === 'admin' && onOpenAdmin && (
+            {/* Admin/PIC Panel Button (Matches Flutter) */}
+            {(profile?.role === 'admin' || profile?.role === 'pic') && onOpenAdmin && (
               <button
                 onClick={onOpenAdmin}
                 type="button"
-                title={isEng ? 'OHS Admin Panel' : 'Panel Administrator K3'}
+                title={isEng ? (profile?.role === 'pic' ? 'OHS PIC Panel' : 'OHS Admin Panel') : (profile?.role === 'pic' ? 'Panel PIC Perusahaan' : 'Panel Administrator K3')}
                 style={{
                   width: 38,
                   height: 38,
@@ -531,7 +531,7 @@ export const DashboardScreen: React.FC<DashboardScreenProps> = ({
                 </div>
               </button>
 
-              {profile?.role === 'admin' && onOpenAdmin && (
+              {(profile?.role === 'admin' || profile?.role === 'pic') && onOpenAdmin && (
                 <button
                   onClick={() => {
                     setShowNavSheet(false);

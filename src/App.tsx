@@ -78,9 +78,9 @@ export const App: React.FC = () => {
 
       setProfile(profData || null);
 
-      // SAMA PERSIS DENGAN FLUTTER: Cek Admin terlebih dahulu!
-      // Jika role == 'admin', langsung masuk ke AdminManagementScreen tanpa perlu mengisi Onboarding Profil Pekerja & Catatan Kesehatan
-      if (profData?.role === 'admin') {
+      // SAMA PERSIS DENGAN FLUTTER: Cek Admin / PIC terlebih dahulu!
+      // Jika role == 'admin' atau 'pic', langsung masuk ke AdminManagementScreen tanpa perlu mengisi Onboarding Profil Pekerja & Catatan Kesehatan
+      if (profData?.role === 'admin' || profData?.role === 'pic') {
         setCurrentView('ADMIN_MANAGEMENT');
         setAuthStatus('AUTHENTICATED');
 
@@ -356,6 +356,7 @@ export const App: React.FC = () => {
           onBackToHome={() => setCurrentView('MAIN')}
           onLogout={handleLogout}
           lang={lang}
+          currentUserProfile={profile}
         />
       )}
 
