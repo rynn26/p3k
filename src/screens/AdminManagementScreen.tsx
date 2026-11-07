@@ -3,6 +3,13 @@ import { supabase } from '../services/supabase';
 import { CompanyItem, DepartmentItem, UserProfile } from '../types';
 import { formatSmartTitle } from '../utils/textFormatter';
 import {
+  getResetTickets,
+  approveResetTicket,
+  rejectResetTicket,
+  subscribeToResetBroadcast,
+  PasswordResetTicket,
+} from '../services/passwordResetStore';
+import {
   ArrowLeft,
   Building2,
   Users,
@@ -32,6 +39,12 @@ import {
   User,
   RefreshCw,
   FileSpreadsheet,
+  KeyRound,
+  Copy,
+  Lock,
+  Share2,
+  Bell,
+  Check,
 } from 'lucide-react';
 import { exportAllDataToExcel, exportSingleCategoryToExcel } from '../utils/excelExport';
 
@@ -94,7 +107,69 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
   const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
+  const [showCredentialsModal, setShowCredentialsModal] = useState<boolean>(false);
+  const [credentialsTab, setCredentialsTab] = useState<'workers' | 'requests'>('workers');
+  const [credentialsSearch, setCredentialsSearch] = useState<string>('');
+  const [resettingUserId, setResettingUserId] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [pendingTickets, setPendingTickets] = useState<PasswordResetTicket[]>([]);
+  const [incomingAlertTicket, setIncomingAlertTicket] = useState<PasswordResetTicket | null>(null);
+
+  useEffect(() => {
+    const syncTickets = () => {
+      const all = getResetTickets();
+      const pendings = all.filter((t) => t.status === 'PENDING');
+      setPendingTickets(pendings);
+      if (pendings.length > 0) {
+        setIncomingAlertTicket((prev) => prev || pendings[0]);
+      }
+    };
+
+    syncTickets();
+
+    const unsubscribe = subscribeToResetBroadcast((event) => {
+      syncTickets();
+      if (event.type === 'NEW_TICKET' && event.ticket) {
+        setIncomingAlertTicket(event.ticket);
+      }
+    });
+
+    return unsubscribe;
+  }, []);
+
+  const handleSendWorkerPasswordReset = async (worker: UserProfile) => {
+    const targetEmail =
+      worker.email ||
+      (worker.employee_id
+        ? `${worker.employee_id.toLowerCase()}@heruk3.id`
+        : `${(worker.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+
+    setResettingUserId(worker.id);
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail.trim());
+      if (error) throw error;
+      setToastMsg(`Tautan reset sandi berhasil dikirim ke ${targetEmail}`);
+      setTimeout(() => setToastMsg(null), 3000);
+    } catch (err: any) {
+      console.error('Reset error:', err);
+      setToastMsg(`Gagal mengirim reset sandi: ${err?.message || 'Error'}`);
+      setTimeout(() => setToastMsg(null), 3000);
+    } finally {
+      setResettingUserId(null);
+    }
+  };
+
+  const handleCopyWorkerCredentials = (worker: UserProfile) => {
+    const email =
+      worker.email ||
+      (worker.employee_id
+        ? `${worker.employee_id.toLowerCase()}@heruk3.id`
+        : `${(worker.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+    const text = `Nama: ${worker.full_name || '-'}\nNIK: ${worker.employee_id || '-'}\nEmail/Login: ${email}\nStatus Sandi: Terenkripsi Aman (Bcrypt)\nPerusahaan: ${worker.company_name || '-'}\nUnit Kerja: ${worker.department_name || '-'}\nRole: ${worker.role || 'user'}`;
+    navigator.clipboard.writeText(text);
+    setToastMsg(`Info akun ${worker.full_name || 'pekerja'} disalin ke clipboard`);
+    setTimeout(() => setToastMsg(null), 2500);
+  };
 
   const handleExportAll = () => {
     try {
@@ -118,7 +193,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     }
   };
 
-  const handleExportCategory = (category: 'workers' | 'reba' | 'nbm' | 'companies') => {
+  const handleExportCategory = (category: 'workers' | 'reba' | 'nbm' | 'companies' | 'credentials') => {
     try {
       exportSingleCategoryToExcel(category, {
         companies,
@@ -1599,33 +1674,59 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                 </div>
               </div>
 
-              {/* Search workers */}
-              <div
-                style={{
-                  backgroundColor: '#FFFFFF',
-                  border: '1px solid #E2E8F0',
-                  borderRadius: 12,
-                  padding: '8px 12px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 8,
-                }}
-              >
-                <Search size={16} color="#94A3B8" />
-                <input
-                  type="text"
-                  value={workerSearch}
-                  onChange={(e) => setWorkerSearch(e.target.value)}
-                  placeholder="Cari nama pekerja, divisi, atau instansi..."
+              {/* Search & Actions */}
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div
                   style={{
-                    border: 'none',
-                    outline: 'none',
-                    fontSize: 12.5,
-                    fontWeight: 600,
-                    width: '100%',
-                    backgroundColor: 'transparent',
+                    flex: 1,
+                    backgroundColor: '#FFFFFF',
+                    border: '1px solid #E2E8F0',
+                    borderRadius: 12,
+                    padding: '8px 12px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
                   }}
-                />
+                >
+                  <Search size={16} color="#94A3B8" />
+                  <input
+                    type="text"
+                    value={workerSearch}
+                    onChange={(e) => setWorkerSearch(e.target.value)}
+                    placeholder="Cari nama pekerja, divisi, atau instansi..."
+                    style={{
+                      border: 'none',
+                      outline: 'none',
+                      fontSize: 12.5,
+                      fontWeight: 600,
+                      width: '100%',
+                      backgroundColor: 'transparent',
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCredentialsModal(true)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '9px 13px',
+                    backgroundColor: '#CCFBF1',
+                    color: '#0D9488',
+                    border: '1px solid #99F6E4',
+                    borderRadius: 12,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    fontFamily: 'inherit',
+                    whiteSpace: 'nowrap',
+                    transition: 'all 0.15s ease',
+                  }}
+                >
+                  <KeyRound size={15} />
+                  <span>{isEng ? 'Accounts & Keys' : 'Akun & Sandi'}</span>
+                </button>
               </div>
 
               {/* Workers list */}
@@ -1720,6 +1821,75 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         <div style={{ fontSize: 11, fontWeight: 700, color: '#1E293B' }}>
                           {worker.department_name || '-'}
                         </div>
+                      </div>
+                    </div>
+
+                    {/* Baris Email & Kredensial Login */}
+                    <div
+                      style={{
+                        backgroundColor: '#F1F5F9',
+                        borderRadius: 10,
+                        padding: '7px 10px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                        <Mail size={13} color="#0D9488" style={{ flexShrink: 0 }} />
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: '#334155',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {worker.email || (worker.employee_id ? `${worker.employee_id.toLowerCase()}@heruk3.id` : 'Belum sinkron')}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            padding: '2px 6px',
+                            backgroundColor: '#DCFCE7',
+                            color: '#16A34A',
+                            borderRadius: 4,
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                          }}
+                        >
+                          <Lock size={10} />
+                          Sandi Aman
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyWorkerCredentials(worker)}
+                          title="Salin Kredensial"
+                          style={{
+                            border: 'none',
+                            backgroundColor: '#E2E8F0',
+                            borderRadius: 4,
+                            padding: '3px 6px',
+                            fontSize: 10,
+                            fontWeight: 700,
+                            color: '#334155',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            fontFamily: 'inherit',
+                          }}
+                        >
+                          <Copy size={11} />
+                          <span>Salin</span>
+                        </button>
                       </div>
                     </div>
                   </div>
@@ -2585,6 +2755,61 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                       </div>
                     </div>
                     <ChevronRight size={18} color="#94A3B8" />
+                  </div>
+
+                  {/* Item 6: Akun & Kredensial Login */}
+                  <div
+                    onClick={() => setShowCredentialsModal(true)}
+                    style={{
+                      padding: '14px',
+                      borderRadius: 14,
+                      border: '1px solid #99F6E4',
+                      backgroundColor: '#F0FDFA',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <div
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 10,
+                          backgroundColor: '#CCFBF1',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#0D9488',
+                        }}
+                      >
+                        <KeyRound size={20} />
+                      </div>
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
+                            {isEng ? 'Login & Password Credentials Report' : 'Laporan Akun & Kredensial Login'}
+                          </span>
+                          <span
+                            style={{
+                              fontSize: 9.5,
+                              fontWeight: 800,
+                              backgroundColor: '#CCFBF1',
+                              color: '#0D9488',
+                              padding: '1px 6px',
+                              borderRadius: 4,
+                            }}
+                          >
+                            LOGIN & SANDI
+                          </span>
+                        </div>
+                        <div style={{ fontSize: 11, color: '#0F766E', marginTop: 2 }}>
+                          {workers.length} {isEng ? 'registered worker accounts & credential security status' : 'akun pekerja terdaftar & status keamanan sandi'}
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#0D9488" />
                   </div>
                 </div>
               </div>
@@ -3981,6 +4206,36 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                     </div>
                     <ChevronRight size={18} color="#64748B" />
                   </button>
+
+                  {/* Option 6: Credentials Report */}
+                  <button
+                    type="button"
+                    onClick={() => handleExportCategory('credentials')}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: '1px solid #99F6E4',
+                      backgroundColor: '#F0FDFA',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0D9488', marginBottom: 2 }}>
+                        {isEng ? '🔑 Login & Credentials Report' : '🔑 Laporan Akun & Kredensial Login'}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#0F766E' }}>
+                        {isEng
+                          ? `Email login, NIK, role & password status (${fWorkers.length} workers in ${targetLabel})`
+                          : `Email login, NIK, role & status sandi (${fWorkers.length} pekerja di ${targetLabel})`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#0D9488" />
+                  </button>
                 </div>
               );
             })()}
@@ -4002,6 +4257,750 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
               }}
             >
               {isEng ? 'Cancel' : 'Batal'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 8. MODAL: REKAP AKUN & KREDENSIAL LOGIN ==================== */}
+      {showCredentialsModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.6)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 9999,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            animation: 'fadeIn 0.2s ease',
+          }}
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setShowCredentialsModal(false);
+            }
+          }}
+        >
+          <div
+            style={{
+              maxWidth: 540,
+              width: '100%',
+              maxHeight: '90vh',
+              backgroundColor: '#FFFFFF',
+              borderRadius: 24,
+              padding: 22,
+              boxShadow: '0 20px 45px rgba(0, 0, 0, 0.2)',
+              display: 'flex',
+              flexDirection: 'column',
+              boxSizing: 'border-box',
+            }}
+          >
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 12,
+                    backgroundColor: '#CCFBF1',
+                    color: '#0D9488',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <KeyRound size={22} />
+                </div>
+                <div>
+                  <h3 style={{ fontSize: 16.5, fontWeight: 800, color: '#0F172A', margin: 0, letterSpacing: -0.3 }}>
+                    {isEng ? 'Login & Password Credentials' : 'Laporan Login & Kata Sandi'}
+                  </h3>
+                  <p style={{ fontSize: 11.5, color: '#64748B', margin: '2px 0 0' }}>
+                    {isEng
+                      ? 'Worker accounts, login emails & credential security'
+                      : 'Rekap data email login & status keamanan sandi pekerja'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCredentialsModal(false)}
+                style={{
+                  border: 'none',
+                  backgroundColor: '#F1F5F9',
+                  borderRadius: '50%',
+                  width: 32,
+                  height: 32,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  color: '#64748B',
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* KPI Summary */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, marginBottom: 12 }}>
+              <div style={{ padding: '8px 10px', backgroundColor: '#F8FAFC', borderRadius: 10, border: '1px solid #E2E8F0' }}>
+                <div style={{ fontSize: 9.5, fontWeight: 700, color: '#64748B' }}>TOTAL AKUN</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: '#0F172A', marginTop: 2 }}>{workers.length}</div>
+              </div>
+              <div style={{ padding: '8px 10px', backgroundColor: '#F0FDF4', borderRadius: 10, border: '1px solid #DCFCE7' }}>
+                <div style={{ fontSize: 9.5, fontWeight: 700, color: '#16A34A' }}>TERVERIFIKASI</div>
+                <div style={{ fontSize: 15, fontWeight: 800, color: '#15803D', marginTop: 2 }}>
+                  {workers.filter((w) => w.is_verified !== false).length}
+                </div>
+              </div>
+              <div style={{ padding: '8px 10px', backgroundColor: '#F0FDFA', borderRadius: 10, border: '1px solid #CCFBF1' }}>
+                <div style={{ fontSize: 9.5, fontWeight: 700, color: '#0D9488' }}>KEAMANAN</div>
+                <div style={{ fontSize: 11.5, fontWeight: 800, color: '#0F766E', marginTop: 4, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  Bcrypt Hash
+                </div>
+              </div>
+            </div>
+
+            {/* Tab Switcher: Akun Pekerja vs Permintaan PIN Reset */}
+            <div
+              style={{
+                display: 'flex',
+                backgroundColor: '#F1F5F9',
+                borderRadius: 10,
+                padding: 3,
+                marginBottom: 12,
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setCredentialsTab('workers')}
+                style={{
+                  flex: 1,
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: credentialsTab === 'workers' ? '#FFFFFF' : 'transparent',
+                  color: credentialsTab === 'workers' ? '#0F172A' : '#64748B',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: credentialsTab === 'workers' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  fontFamily: 'inherit',
+                }}
+              >
+                👥 {isEng ? 'Worker Accounts' : 'Daftar Akun'} ({workers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCredentialsTab('requests')}
+                style={{
+                  flex: 1,
+                  padding: '7px 10px',
+                  borderRadius: 8,
+                  border: 'none',
+                  backgroundColor: credentialsTab === 'requests' ? '#FFFFFF' : 'transparent',
+                  color: credentialsTab === 'requests' ? '#0F172A' : '#64748B',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  boxShadow: credentialsTab === 'requests' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  fontFamily: 'inherit',
+                }}
+              >
+                <span>🔔 {isEng ? 'Reset Requests' : 'Permintaan PIN'}</span>
+                {pendingTickets.length > 0 && (
+                  <span
+                    style={{
+                      padding: '1px 6px',
+                      backgroundColor: '#EF4444',
+                      color: '#FFFFFF',
+                      borderRadius: 10,
+                      fontSize: 10,
+                      fontWeight: 800,
+                    }}
+                  >
+                    {pendingTickets.length}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            {credentialsTab === 'requests' ? (
+              /* TAB 2: DAFTAR PERMINTAAN RESET PIN */
+              <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {getResetTickets().length === 0 ? (
+                  <div style={{ textAlign: 'center', padding: '30px 10px', color: '#64748B' }}>
+                    <KeyRound size={32} style={{ margin: '0 auto 8px', opacity: 0.4 }} />
+                    <div style={{ fontSize: 13, fontWeight: 700 }}>Belum Ada Permintaan Reset PIN</div>
+                    <div style={{ fontSize: 11.5, marginTop: 4 }}>
+                      Ketika pekerja mengeklik "Minta PIN ke Admin" di layar login, permintaan akan muncul di sini.
+                    </div>
+                  </div>
+                ) : (
+                  getResetTickets().map((ticket) => (
+                    <div
+                      key={ticket.id}
+                      style={{
+                        padding: '12px 14px',
+                        borderRadius: 12,
+                        border: '1px solid #E2E8F0',
+                        backgroundColor:
+                          ticket.status === 'PENDING'
+                            ? '#FFFBEB'
+                            : ticket.status === 'APPROVED'
+                            ? '#F0FDF4'
+                            : '#F8FAFC',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A' }}>
+                          {ticket.email}
+                        </div>
+                        <span
+                          style={{
+                            fontSize: 10,
+                            fontWeight: 800,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            backgroundColor:
+                              ticket.status === 'APPROVED'
+                                ? '#DCFCE7'
+                                : ticket.status === 'PENDING'
+                                ? '#FEF3C7'
+                                : '#E2E8F0',
+                            color:
+                              ticket.status === 'APPROVED'
+                                ? '#16A34A'
+                                : ticket.status === 'PENDING'
+                                ? '#D97706'
+                                : '#475569',
+                          }}
+                        >
+                          #{ticket.id} • {ticket.status}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                        <span style={{ fontSize: 11, color: '#64748B' }}>
+                          Waktu: {new Date(ticket.requestedAt).toLocaleTimeString()}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <span style={{ fontSize: 11, color: '#475569', fontWeight: 600 }}>Kode PIN:</span>
+                          <span style={{ fontSize: 14, fontWeight: 900, color: '#0284C7', letterSpacing: 2 }}>
+                            {ticket.pin}
+                          </span>
+                        </div>
+                      </div>
+
+                      {ticket.status === 'PENDING' ? (
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              approveResetTicket(ticket.id);
+                              const msg = `Halo, permintaan reset sandi K3 Anda disetujui. Gunakan PIN: ${ticket.pin} di layar login.`;
+                              navigator.clipboard.writeText(msg);
+                              setToastMsg(`✅ PIN ${ticket.pin} disetujui & pesan disalin!`);
+                              setTimeout(() => setToastMsg(null), 3000);
+                              setPendingTickets(getResetTickets().filter((t) => t.status === 'PENDING'));
+                            }}
+                            style={{
+                              flex: 1,
+                              padding: '6px 10px',
+                              backgroundColor: '#0D9488',
+                              color: '#FFFFFF',
+                              border: 'none',
+                              borderRadius: 8,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Check size={13} />
+                            <span>Setujui & Salin PIN</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              rejectResetTicket(ticket.id);
+                              setPendingTickets(getResetTickets().filter((t) => t.status === 'PENDING'));
+                            }}
+                            style={{
+                              padding: '6px 10px',
+                              backgroundColor: '#FEF2F2',
+                              color: '#DC2626',
+                              border: '1px solid #FECACA',
+                              borderRadius: 8,
+                              fontSize: 11,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            Tolak
+                          </button>
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(ticket.pin);
+                              setToastMsg(`PIN ${ticket.pin} disalin ke clipboard`);
+                              setTimeout(() => setToastMsg(null), 2500);
+                            }}
+                            style={{
+                              padding: '4px 8px',
+                              backgroundColor: '#E2E8F0',
+                              color: '#334155',
+                              border: 'none',
+                              borderRadius: 6,
+                              fontSize: 10.5,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Copy size={12} />
+                            <span>Salin PIN</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            ) : (
+              /* TAB 1: DAFTAR AKUN PEKERJA (DEFAULT) */
+              <>
+            {/* Search Bar */}
+            <div
+              style={{
+                backgroundColor: '#F8FAFC',
+                border: '1px solid #E2E8F0',
+                borderRadius: 10,
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                marginBottom: 12,
+              }}
+            >
+              <Search size={16} color="#94A3B8" />
+              <input
+                type="text"
+                value={credentialsSearch}
+                onChange={(e) => setCredentialsSearch(e.target.value)}
+                placeholder={isEng ? 'Search worker name, NIK, or email...' : 'Cari nama pekerja, NIK, email, atau divisi...'}
+                style={{
+                  border: 'none',
+                  outline: 'none',
+                  fontSize: 12.5,
+                  fontWeight: 600,
+                  width: '100%',
+                  backgroundColor: 'transparent',
+                  fontFamily: 'inherit',
+                }}
+              />
+            </div>
+
+            {/* List of Worker Accounts */}
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10, paddingRight: 2 }}>
+              {(() => {
+                const q = credentialsSearch.trim().toLowerCase();
+                const filtered = workers.filter((w) => {
+                  if (!q) return true;
+                  return (
+                    (w.full_name && w.full_name.toLowerCase().includes(q)) ||
+                    (w.employee_id && w.employee_id.toLowerCase().includes(q)) ||
+                    (w.email && w.email.toLowerCase().includes(q)) ||
+                    (w.company_name && w.company_name.toLowerCase().includes(q)) ||
+                    (w.department_name && w.department_name.toLowerCase().includes(q)) ||
+                    (w.role && w.role.toLowerCase().includes(q))
+                  );
+                });
+
+                if (filtered.length === 0) {
+                  return (
+                    <div style={{ textAlign: 'center', padding: '30px 10px', color: '#94A3B8', fontSize: 13 }}>
+                      {isEng ? 'No matching accounts found.' : 'Tidak ada akun pekerja yang cocok.'}
+                    </div>
+                  );
+                }
+
+                return filtered.map((w) => {
+                  const email =
+                    w.email ||
+                    (w.employee_id
+                      ? `${w.employee_id.toLowerCase()}@heruk3.id`
+                      : `${(w.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+                  const isResetting = resettingUserId === w.id;
+
+                  return (
+                    <div
+                      key={w.id}
+                      style={{
+                        padding: 12,
+                        borderRadius: 14,
+                        border: '1px solid #E2E8F0',
+                        backgroundColor: '#FFFFFF',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                          <div
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: '50%',
+                              backgroundColor: w.gender === 'Perempuan' ? '#FCE7F3' : '#DBEAFE',
+                              color: w.gender === 'Perempuan' ? '#DB2777' : '#2563EB',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontWeight: 800,
+                              fontSize: 13,
+                            }}
+                          >
+                            {w.full_name ? w.full_name.charAt(0).toUpperCase() : 'W'}
+                          </div>
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                              <span style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
+                                {w.full_name || 'Pengguna Baru'}
+                              </span>
+                              <CheckCircle2 size={13} color="#10B981" />
+                            </div>
+                            <span style={{ fontSize: 10.5, color: '#64748B' }}>
+                              NIK: {w.employee_id || '-'} • {w.company_name || '-'}
+                            </span>
+                          </div>
+                        </div>
+
+                        <span
+                          style={{
+                            fontSize: 9.5,
+                            fontWeight: 700,
+                            padding: '2px 7px',
+                            borderRadius: 6,
+                            backgroundColor: w.role === 'admin' ? '#0F172A' : '#EFF6FF',
+                            color: w.role === 'admin' ? '#FFFFFF' : '#2563EB',
+                          }}
+                        >
+                          {w.role === 'admin' ? 'ADMIN' : (w.role === 'pic' ? 'PIC' : 'PEKERJA')}
+                        </span>
+                      </div>
+
+                      {/* Email Row */}
+                      <div
+                        style={{
+                          backgroundColor: '#F8FAFC',
+                          borderRadius: 8,
+                          padding: '6px 10px',
+                          border: '1px solid #E2E8F0',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                          <Mail size={13} color="#0D9488" style={{ flexShrink: 0 }} />
+                          <span
+                            style={{
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              color: '#1E293B',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            {email}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard.writeText(email);
+                            setToastMsg(`Email ${email} disalin`);
+                            setTimeout(() => setToastMsg(null), 2000);
+                          }}
+                          title="Salin Email"
+                          style={{
+                            border: 'none',
+                            backgroundColor: 'transparent',
+                            color: '#64748B',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            padding: 2,
+                          }}
+                        >
+                          <Copy size={13} />
+                        </button>
+                      </div>
+
+                      {/* Status Sandi & Aksi */}
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <Lock size={12} color="#16A34A" />
+                          <span style={{ fontSize: 10.5, fontWeight: 700, color: '#16A34A' }}>
+                            Sandi Terenkripsi (Aman)
+                          </span>
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            type="button"
+                            disabled={isResetting}
+                            onClick={() => handleSendWorkerPasswordReset(w)}
+                            style={{
+                              border: 'none',
+                              backgroundColor: '#FEF3C7',
+                              color: '#B45309',
+                              borderRadius: 6,
+                              padding: '4px 8px',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              cursor: isResetting ? 'not-allowed' : 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontFamily: 'inherit',
+                            }}
+                          >
+                            <KeyRound size={11} />
+                            <span>{isResetting ? 'Mengirim...' : 'Reset Sandi'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyWorkerCredentials(w)}
+                            style={{
+                              border: 'none',
+                              backgroundColor: '#F1F5F9',
+                              color: '#475569',
+                              borderRadius: 6,
+                              padding: '4px 8px',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontFamily: 'inherit',
+                            }}
+                          >
+                            <Share2 size={11} />
+                            <span>Salin Akun</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+            </>
+            )}
+
+            {/* Footer Unduh Excel */}
+            <div style={{ marginTop: 14 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCredentialsModal(false);
+                  handleExportCategory('credentials');
+                }}
+                style={{
+                  width: '100%',
+                  height: 44,
+                  borderRadius: 12,
+                  border: 'none',
+                  backgroundColor: '#0D9488',
+                  color: '#FFFFFF',
+                  fontWeight: 800,
+                  fontSize: 13,
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  fontFamily: 'inherit',
+                }}
+              >
+                <FileSpreadsheet size={17} />
+                <span>Unduh Laporan Excel (.xlsx)</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================== 9. FLOATING POPUP: NOTIFIKASI PERMINTAAN RESET DARI PEKERJA ==================== */}
+      {incomingAlertTicket && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            right: 24,
+            zIndex: 10001,
+            backgroundColor: '#FFFFFF',
+            borderRadius: 20,
+            boxShadow: '0 20px 45px rgba(0, 0, 0, 0.25)',
+            border: '2px solid #F59E0B',
+            padding: '20px',
+            maxWidth: 420,
+            width: 'calc(100% - 48px)',
+            animation: 'fadeIn 0.25s ease-out',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <div
+                style={{
+                  padding: 8,
+                  borderRadius: 12,
+                  backgroundColor: '#FEF3C7',
+                  color: '#D97706',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Bell size={20} />
+              </div>
+              <div>
+                <h4 style={{ margin: 0, fontSize: 14.5, fontWeight: 800, color: '#0F172A' }}>
+                  Permintaan Reset Kata Sandi!
+                </h4>
+                <span style={{ fontSize: 11, color: '#64748B' }}>
+                  Pekerja sedang menunggu PIN pemulihan Anda
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => setIncomingAlertTicket(null)}
+              style={{
+                border: 'none',
+                backgroundColor: '#F1F5F9',
+                borderRadius: '50%',
+                width: 28,
+                height: 28,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                color: '#64748B',
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+
+          <div
+            style={{
+              backgroundColor: '#F8FAFC',
+              borderRadius: 14,
+              padding: '12px 14px',
+              marginBottom: 14,
+              border: '1px solid #E2E8F0',
+            }}
+          >
+            <div style={{ fontSize: 12.5, fontWeight: 700, color: '#0F172A' }}>
+              Akun: {incomingAlertTicket.email}
+            </div>
+            <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+              Tiket: #{incomingAlertTicket.id} • {incomingAlertTicket.workerName}
+            </div>
+            <div
+              style={{
+                marginTop: 10,
+                backgroundColor: '#EFF6FF',
+                border: '1px dashed #3B82F6',
+                borderRadius: 10,
+                padding: '8px 12px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#1E40AF' }}>
+                PIN Disarankan:
+              </span>
+              <span style={{ fontSize: 18, fontWeight: 900, color: '#1D4ED8', letterSpacing: 3 }}>
+                {incomingAlertTicket.pin}
+              </span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button
+              onClick={() => {
+                approveResetTicket(incomingAlertTicket.id);
+                const msg = `Halo, permintaan reset sandi akun K3 Anda telah disetujui. Gunakan PIN: ${incomingAlertTicket.pin} di layar login untuk mengatur sandi baru.`;
+                navigator.clipboard.writeText(msg);
+                setToastMsg(`✅ PIN ${incomingAlertTicket.pin} disetujui & pesan disalin ke clipboard!`);
+                setTimeout(() => setToastMsg(null), 3500);
+                setIncomingAlertTicket(null);
+                setPendingTickets(getResetTickets().filter((t) => t.status === 'PENDING'));
+              }}
+              style={{
+                flex: 1,
+                padding: '10px 14px',
+                backgroundColor: '#0D9488',
+                color: '#FFFFFF',
+                borderRadius: 12,
+                border: 'none',
+                fontSize: 12.5,
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                boxShadow: '0 4px 12px rgba(13, 148, 136, 0.3)',
+              }}
+            >
+              <Check size={16} />
+              <span>Setujui & Salin PIN</span>
+            </button>
+            <button
+              onClick={() => {
+                rejectResetTicket(incomingAlertTicket.id);
+                setToastMsg('Permintaan reset ditolak.');
+                setTimeout(() => setToastMsg(null), 2500);
+                setIncomingAlertTicket(null);
+                setPendingTickets(getResetTickets().filter((t) => t.status === 'PENDING'));
+              }}
+              style={{
+                padding: '10px 14px',
+                backgroundColor: '#FEF2F2',
+                color: '#DC2626',
+                borderRadius: 12,
+                border: '1px solid #FECACA',
+                fontSize: 12,
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Tolak
             </button>
           </div>
         </div>

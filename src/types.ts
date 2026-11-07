@@ -12,6 +12,7 @@ export interface UserProfile {
   education?: string;
   join_date?: string;
   created_at?: string;
+  is_verified?: boolean;
 }
 
 export interface WorkerProfileData {

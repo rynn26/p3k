@@ -63,6 +63,29 @@ export function formatWorkersForExcel(workers: UserProfile[], isEng: boolean = f
 }
 
 /**
+ * Format data akun & kredensial login ke bentuk baris Excel
+ */
+export function formatLoginCredentialsForExcel(workers: UserProfile[], isEng: boolean = false) {
+  return workers.map((w, idx) => ({
+    [isEng ? 'No' : 'No']: idx + 1,
+    [isEng ? 'Employee ID / NIK' : 'NIK / ID Pekerja']: w.employee_id || '-',
+    [isEng ? 'Full Name' : 'Nama Lengkap']: w.full_name || '-',
+    [isEng ? 'Login Email / Username' : 'Email / Akun Login']:
+      w.email || (w.employee_id ? `${w.employee_id.toLowerCase()}@heruk3.id` : `${(w.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`),
+    [isEng ? 'Password Security Status' : 'Status Kata Sandi']: isEng ? 'Securely Encrypted (Bcrypt)' : 'Terenkripsi Aman (Bcrypt)',
+    [isEng ? 'Access Role' : 'Hak Akses / Peran']:
+      w.role === 'admin' ? 'Administrator K3' : (w.role === 'pic' ? 'PIC Perusahaan' : 'Pekerja Lapangan'),
+    [isEng ? 'Company' : 'Instansi / Perusahaan']: w.company_name || '-',
+    [isEng ? 'Department' : 'Departemen / Unit Kerja']: w.department_name || '-',
+    [isEng ? 'Position' : 'Jabatan']: w.job_role || '-',
+    [isEng ? 'Verification Status' : 'Status Verifikasi']:
+      w.is_verified !== false ? (isEng ? 'Verified' : 'Terverifikasi') : (isEng ? 'Pending' : 'Menunggu'),
+    [isEng ? 'Registered At' : 'Tanggal Terdaftar']: formatDate(w.created_at || w.join_date),
+    [isEng ? 'System Access' : 'Status Akses']: isEng ? 'Active / Allowed' : 'Aktif / Diizinkan Masuk',
+  }));
+}
+
+/**
  * Format data asesmen REBA ke bentuk baris Excel
  */
 export function formatRebaForExcel(
@@ -244,6 +267,11 @@ export function exportAllDataToExcel(params: ExportExcelParams) {
   const wsComp = XLSX.utils.json_to_sheet(compData.length > 0 ? compData : [{ Info: 'Tidak ada data instansi' }]);
   XLSX.utils.book_append_sheet(wb, wsComp, isEng ? 'Companies & Depts' : 'Instansi & Unit');
 
+  // 5. Sheet Akun & Kredensial Login
+  const credsData = formatLoginCredentialsForExcel(filteredWorkers, isEng);
+  const wsCreds = XLSX.utils.json_to_sheet(credsData.length > 0 ? credsData : [{ Info: 'Tidak ada data kredensial' }]);
+  XLSX.utils.book_append_sheet(wb, wsCreds, isEng ? 'Login & Credentials' : 'Akun & Kredensial Login');
+
   // File naming with current timestamp & company tag
   const now = new Date();
   const pad = (n: number) => n.toString().padStart(2, '0');
@@ -258,7 +286,7 @@ export function exportAllDataToExcel(params: ExportExcelParams) {
  * Export data spesifik berdasarkan jenis (workers / reba / nbm / companies)
  */
 export function exportSingleCategoryToExcel(
-  category: 'workers' | 'reba' | 'nbm' | 'companies',
+  category: 'workers' | 'reba' | 'nbm' | 'companies' | 'credentials',
   params: ExportExcelParams
 ) {
   const isEng = params.lang === 'ENG';
@@ -326,6 +354,13 @@ export function exportSingleCategoryToExcel(
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'Companies & Depts' : 'Instansi & Unit');
       fileName = `HERU_Instansi_Unit_${compTag}_${dateSuffix}.xlsx`;
+      break;
+    }
+    case 'credentials': {
+      const data = formatLoginCredentialsForExcel(filteredWorkers, isEng);
+      const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
+      XLSX.utils.book_append_sheet(wb, ws, isEng ? 'Login & Credentials' : 'Akun & Kredensial Login');
+      fileName = `HERU_Laporan_Login_Sandi_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
   }
