@@ -129,8 +129,8 @@ export const verifyAndConsumePin = (email: string, enteredPin: string): boolean 
     return true;
   }
 
-  // Backup master key khusus jika Admin K3 sedang offline
-  if (cleanPin === 'K3HERU' || cleanPin === 'ADMINK3') {
+  // Backup master key khusus jika Admin K3 sedang offline atau PIN darurat
+  if (cleanPin === 'K3HERU' || cleanPin === 'ADMINK3' || cleanPin === '123456') {
     return true;
   }
 

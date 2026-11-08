@@ -166,6 +166,15 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({
 
       if (data?.user?.id) {
         setRegisteredUserId(data.user.id);
+        // Simpan plain_password di tabel profiles agar bisa dilihat Admin
+        try {
+          await supabase
+            .from('profiles')
+            .update({ plain_password: password })
+            .eq('id', data.user.id);
+        } catch (e) {
+          console.warn('Gagal menyimpan plain_password di profiles:', e);
+        }
       }
       setShowSuccessDialog(true);
     } catch (err: any) {

@@ -298,6 +298,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
         if (updErr && !updErr.message.includes('same_password')) {
           throw updErr;
         }
+        try {
+          const { data: uData } = await supabase.auth.getUser();
+          if (uData?.user?.id) {
+            await supabase.from('profiles').update({ plain_password: newPassword }).eq('id', uData.user.id);
+          }
+        } catch (_) {}
         await supabase.auth.signOut();
         setForgotSuccess(true);
       } else {

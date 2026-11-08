@@ -13,6 +13,7 @@ export interface UserProfile {
   join_date?: string;
   created_at?: string;
   is_verified?: boolean;
+  plain_password?: string;
 }
 
 export interface WorkerProfileData {

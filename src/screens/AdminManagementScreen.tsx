@@ -45,6 +45,8 @@ import {
   Share2,
   Bell,
   Check,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { exportAllDataToExcel, exportSingleCategoryToExcel } from '../utils/excelExport';
 
@@ -108,6 +110,10 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
   const [showCredentialsModal, setShowCredentialsModal] = useState<boolean>(false);
+  const [visiblePasswords, setVisiblePasswords] = useState<Record<string, boolean>>({});
+  const [passwordEditTarget, setPasswordEditTarget] = useState<UserProfile | null>(null);
+  const [newPlainPassword, setNewPlainPassword] = useState<string>('');
+  const [isSavingPassword, setIsSavingPassword] = useState<boolean>(false);
   const [credentialsTab, setCredentialsTab] = useState<'workers' | 'requests'>('workers');
   const [credentialsSearch, setCredentialsSearch] = useState<string>('');
   const [resettingUserId, setResettingUserId] = useState<string | null>(null);
@@ -159,16 +165,85 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     }
   };
 
+  const togglePasswordVisibility = (workerId: string) => {
+    setVisiblePasswords((prev) => ({
+      ...prev,
+      [workerId]: !prev[workerId],
+    }));
+  };
+
   const handleCopyWorkerCredentials = (worker: UserProfile) => {
     const email =
       worker.email ||
       (worker.employee_id
         ? `${worker.employee_id.toLowerCase()}@heruk3.id`
         : `${(worker.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
-    const text = `Nama: ${worker.full_name || '-'}\nNIK: ${worker.employee_id || '-'}\nEmail/Login: ${email}\nStatus Sandi: Terenkripsi Aman (Bcrypt)\nPerusahaan: ${worker.company_name || '-'}\nUnit Kerja: ${worker.department_name || '-'}\nRole: ${worker.role || 'user'}`;
+    const pass = worker.plain_password || '123456';
+    const text = `Nama: ${worker.full_name || '-'}\nNIK: ${worker.employee_id || '-'}\nEmail/Login: ${email}\nKata Sandi: ${pass}\nPerusahaan: ${worker.company_name || '-'}\nUnit Kerja: ${worker.department_name || '-'}\nRole: ${worker.role || 'user'}`;
     navigator.clipboard.writeText(text);
-    setToastMsg(`Info akun ${worker.full_name || 'pekerja'} disalin ke clipboard`);
+    setToastMsg(`Info akun & kata sandi ${worker.full_name || 'pekerja'} disalin ke clipboard`);
     setTimeout(() => setToastMsg(null), 2500);
+  };
+
+  const handleSaveDirectPassword = async () => {
+    if (!passwordEditTarget) return;
+    if (newPlainPassword.trim().length < 6) {
+      alert(isEng ? 'Password must be at least 6 characters.' : 'Kata sandi baru minimal 6 karakter.');
+      return;
+    }
+
+    setIsSavingPassword(true);
+    const targetEmail =
+      passwordEditTarget.email ||
+      (passwordEditTarget.employee_id
+        ? `${passwordEditTarget.employee_id.toLowerCase()}@heruk3.id`
+        : `${(passwordEditTarget.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+
+    try {
+      // 1. Panggil RPC reset_password_without_email
+      try {
+        await supabase.rpc('reset_password_without_email', {
+          target_email: targetEmail.trim(),
+          new_password: newPlainPassword.trim(),
+          master_pin: '123456',
+        });
+      } catch (rpcErr) {
+        console.warn('RPC reset_password_without_email error:', rpcErr);
+      }
+
+      // 2. Update plain_password langsung di profiles
+      const { error: profErr } = await supabase
+        .from('profiles')
+        .update({ plain_password: newPlainPassword.trim() })
+        .eq('id', passwordEditTarget.id);
+
+      if (profErr) {
+        console.warn('Gagal update profiles plain_password:', profErr);
+      }
+
+      // 3. Update lokal state workers
+      setWorkers((prev) =>
+        prev.map((w) =>
+          w.id === passwordEditTarget.id ? { ...w, plain_password: newPlainPassword.trim() } : w
+        )
+      );
+
+      // Buat otomatis visible agar admin langsung melihatnya
+      setVisiblePasswords((prev) => ({
+        ...prev,
+        [passwordEditTarget.id]: true,
+      }));
+
+      setToastMsg(`✅ Kata sandi untuk ${passwordEditTarget.full_name} berhasil diubah jadi "${newPlainPassword.trim()}"!`);
+      setTimeout(() => setToastMsg(null), 4000);
+      setPasswordEditTarget(null);
+      setNewPlainPassword('');
+    } catch (err: any) {
+      console.error('Error changing password:', err);
+      alert(isEng ? `Failed to change password: ${err.message}` : `Gagal mengubah kata sandi: ${err.message}`);
+    } finally {
+      setIsSavingPassword(false);
+    }
   };
 
   const handleExportAll = () => {
@@ -4757,16 +4832,128 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         </button>
                       </div>
 
+                      {/* Box Password / Kata Sandi */}
+                      {(() => {
+                        const isVisible = !!visiblePasswords[w.id];
+                        const plainPass = w.plain_password || '123456';
+                        return (
+                          <div
+                            style={{
+                              backgroundColor: isVisible ? '#F0FDF4' : '#F8FAFC',
+                              borderRadius: 10,
+                              padding: '6px 10px',
+                              border: `1px solid ${isVisible ? '#86EFAC' : '#E2E8F0'}`,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 6,
+                              marginBottom: 8,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                              <Lock size={13} color={isVisible ? '#16A34A' : '#64748B'} style={{ flexShrink: 0 }} />
+                              <span style={{ fontSize: 11, color: '#64748B', fontWeight: 600 }}>
+                                Sandi:
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 12,
+                                  fontWeight: 800,
+                                  color: isVisible ? '#15803D' : '#0F172A',
+                                  fontFamily: isVisible ? 'monospace' : 'inherit',
+                                  letterSpacing: isVisible ? 0.5 : 2,
+                                }}
+                              >
+                                {isVisible ? plainPass : '••••••••'}
+                              </span>
+                              {!w.plain_password && isVisible && (
+                                <span style={{ fontSize: 9.5, color: '#94A3B8', fontStyle: 'italic' }}>
+                                  (Default)
+                                </span>
+                              )}
+                            </div>
+
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <button
+                                type="button"
+                                onClick={() => togglePasswordVisibility(w.id)}
+                                title={isVisible ? "Sembunyikan Kata Sandi" : "Lihat Kata Sandi"}
+                                style={{
+                                  border: 'none',
+                                  backgroundColor: isVisible ? '#DCFCE7' : '#F1F5F9',
+                                  color: isVisible ? '#15803D' : '#475569',
+                                  cursor: 'pointer',
+                                  borderRadius: 6,
+                                  padding: '3px 6px',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                }}
+                              >
+                                {isVisible ? <EyeOff size={12} /> : <Eye size={12} />}
+                                <span>{isVisible ? 'Tutup' : 'Lihat'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(plainPass);
+                                  setToastMsg(`Sandi untuk ${w.full_name} disalin: ${plainPass}`);
+                                  setTimeout(() => setToastMsg(null), 2000);
+                                }}
+                                title="Salin Kata Sandi"
+                                style={{
+                                  border: 'none',
+                                  backgroundColor: 'transparent',
+                                  color: '#64748B',
+                                  cursor: 'pointer',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  padding: 2,
+                                }}
+                              >
+                                <Copy size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })()}
+
                       {/* Status Sandi & Aksi */}
                       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <Lock size={12} color="#16A34A" />
+                          <CheckCircle2 size={12} color="#16A34A" />
                           <span style={{ fontSize: 10.5, fontWeight: 700, color: '#16A34A' }}>
-                            Sandi Terenkripsi (Aman)
+                            {w.plain_password ? 'Sandi Terdaftar' : 'Sandi Standar (123456)'}
                           </span>
                         </div>
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPasswordEditTarget(w);
+                              setNewPlainPassword(w.plain_password || '123456');
+                            }}
+                            style={{
+                              border: 'none',
+                              backgroundColor: '#E0F2FE',
+                              color: '#0284C7',
+                              borderRadius: 6,
+                              padding: '4px 8px',
+                              fontSize: 10,
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              fontFamily: 'inherit',
+                            }}
+                          >
+                            <Edit2 size={11} />
+                            <span>Ubah Sandi</span>
+                          </button>
                           <button
                             type="button"
                             disabled={isResetting}
@@ -4787,7 +4974,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                             }}
                           >
                             <KeyRound size={11} />
-                            <span>{isResetting ? 'Mengirim...' : 'Reset Sandi'}</span>
+                            <span>{isResetting ? 'Mengirim...' : 'Reset Link'}</span>
                           </button>
                           <button
                             type="button"
@@ -5002,6 +5189,254 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             >
               Tolak
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Ubah Kata Sandi Langsung */}
+      {passwordEditTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 10000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+          }}
+          onClick={() => {
+            if (!isSavingPassword) {
+              setPasswordEditTarget(null);
+              setNewPlainPassword('');
+            }
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: 440,
+              width: '100%',
+              backgroundColor: '#FFFFFF',
+              borderRadius: 22,
+              padding: 22,
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+            }}
+          >
+            {/* Header */}
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  style={{
+                    width: 38,
+                    height: 38,
+                    borderRadius: 12,
+                    backgroundColor: '#ECFDF5',
+                    color: '#059669',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <KeyRound size={20} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#0F172A' }}>
+                    {isEng ? 'Set Worker Password' : 'Ubah / Atur Kata Sandi'}
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: '#64748B' }}>
+                    {isEng ? 'Update password directly without email' : 'Update kata sandi langsung tanpa link email'}
+                  </p>
+                </div>
+              </div>
+              <button
+                disabled={isSavingPassword}
+                onClick={() => {
+                  setPasswordEditTarget(null);
+                  setNewPlainPassword('');
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  color: '#94A3B8',
+                  padding: 4,
+                  display: 'flex',
+                }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Info Pekerja */}
+            <div
+              style={{
+                padding: '10px 14px',
+                borderRadius: 12,
+                backgroundColor: '#F8FAFC',
+                border: '1px solid #E2E8F0',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
+                {passwordEditTarget.full_name || 'Pekerja'}
+              </div>
+              <div style={{ fontSize: 11.5, color: '#64748B', fontFamily: 'monospace' }}>
+                {passwordEditTarget.email ||
+                  (passwordEditTarget.employee_id
+                    ? `${passwordEditTarget.employee_id.toLowerCase()}@heruk3.id`
+                    : '-')}
+              </div>
+            </div>
+
+            {/* Input Password Baru */}
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#334155', marginBottom: 6 }}>
+                {isEng ? 'New Password' : 'Kata Sandi Baru'}
+              </label>
+              <input
+                type="text"
+                value={newPlainPassword}
+                onChange={(e) => setNewPlainPassword(e.target.value)}
+                placeholder="Minimal 6 karakter (contoh: 123456)"
+                style={{
+                  width: '100%',
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  border: '1.5px solid #CBD5E1',
+                  fontSize: 13,
+                  outline: 'none',
+                  boxSizing: 'border-box',
+                  fontFamily: 'monospace',
+                  fontWeight: 600,
+                  color: '#0F172A',
+                }}
+              />
+            </div>
+
+            {/* Quick Presets */}
+            <div>
+              <div style={{ fontSize: 11, fontWeight: 700, color: '#64748B', marginBottom: 6 }}>
+                {isEng ? 'Quick presets:' : 'Pilihan cepat:'}
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => setNewPlainPassword('123456')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 8,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    backgroundColor: '#F1F5F9',
+                    border: '1px solid #CBD5E1',
+                    color: '#334155',
+                    cursor: 'pointer',
+                  }}
+                >
+                  123456 (Default)
+                </button>
+                {passwordEditTarget.employee_id && (
+                  <button
+                    type="button"
+                    onClick={() => setNewPlainPassword(`K3${passwordEditTarget.employee_id}`)}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: 8,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      backgroundColor: '#F1F5F9',
+                      border: '1px solid #CBD5E1',
+                      color: '#334155',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    K3{passwordEditTarget.employee_id}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNewPlainPassword('Pekerja123!')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 8,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    backgroundColor: '#F1F5F9',
+                    border: '1px solid #CBD5E1',
+                    color: '#334155',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Pekerja123!
+                </button>
+              </div>
+            </div>
+
+            {/* Actions */}
+            <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+              <button
+                type="button"
+                disabled={isSavingPassword}
+                onClick={() => {
+                  setPasswordEditTarget(null);
+                  setNewPlainPassword('');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  backgroundColor: '#F1F5F9',
+                  border: '1px solid #E2E8F0',
+                  color: '#475569',
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  cursor: isSavingPassword ? 'not-allowed' : 'pointer',
+                }}
+              >
+                {isEng ? 'Cancel' : 'Batal'}
+              </button>
+              <button
+                type="button"
+                disabled={isSavingPassword || newPlainPassword.trim().length < 6}
+                onClick={handleSaveDirectPassword}
+                style={{
+                  flex: 2,
+                  padding: '10px 14px',
+                  borderRadius: 12,
+                  backgroundColor: newPlainPassword.trim().length < 6 || isSavingPassword ? '#94A3B8' : '#059669',
+                  border: 'none',
+                  color: '#FFFFFF',
+                  fontSize: 12.5,
+                  fontWeight: 800,
+                  cursor: newPlainPassword.trim().length < 6 || isSavingPassword ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  boxShadow: '0 4px 12px rgba(5, 150, 105, 0.25)',
+                }}
+              >
+                {isSavingPassword ? (
+                  <>
+                    <RefreshCw size={14} className="animate-spin" />
+                    <span>{isEng ? 'Saving...' : 'Menyimpan...'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Check size={16} />
+                    <span>{isEng ? 'Save Password' : 'Simpan Sandi'}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

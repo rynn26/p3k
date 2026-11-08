@@ -72,6 +72,7 @@ export function formatLoginCredentialsForExcel(workers: UserProfile[], isEng: bo
     [isEng ? 'Full Name' : 'Nama Lengkap']: w.full_name || '-',
     [isEng ? 'Login Email / Username' : 'Email / Akun Login']:
       w.email || (w.employee_id ? `${w.employee_id.toLowerCase()}@heruk3.id` : `${(w.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`),
+    [isEng ? 'Password' : 'Kata Sandi']: w.plain_password || '123456',
     [isEng ? 'Password Security Status' : 'Status Kata Sandi']: isEng ? 'Securely Encrypted (Bcrypt)' : 'Terenkripsi Aman (Bcrypt)',
     [isEng ? 'Access Role' : 'Hak Akses / Peran']:
       w.role === 'admin' ? 'Administrator K3' : (w.role === 'pic' ? 'PIC Perusahaan' : 'Pekerja Lapangan'),
