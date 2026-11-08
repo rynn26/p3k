@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   TrendingUp,
   RotateCcw,
@@ -6,10 +6,8 @@ import {
   AlertTriangle,
   PersonStanding,
   Accessibility,
-  FileSpreadsheet,
 } from 'lucide-react';
 import { RebaAssessmentRecord, NbmAssessmentRecord } from '../types';
-import { RebaWorksheetModal } from '../components/RebaWorksheetModal';
 
 interface AssessmentReportsScreenProps {
   rebaRecords: RebaAssessmentRecord[];
@@ -25,7 +23,6 @@ export const AssessmentReportsScreen: React.FC<AssessmentReportsScreenProps> = (
   lang,
 }) => {
   const isEng = lang === 'ENG';
-  const [selectedReba, setSelectedReba] = useState<RebaAssessmentRecord | null>(null);
 
   const totalAssessments = rebaRecords.length + nbmRecords.length;
 
@@ -490,11 +487,6 @@ export const AssessmentReportsScreen: React.FC<AssessmentReportsScreenProps> = (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {/* Method 1: REBA */}
           <div
-            onClick={() => {
-              if (rebaRecords.length > 0) {
-                setSelectedReba(rebaRecords[0]);
-              }
-            }}
             style={{
               padding: 12,
               borderRadius: 14,
@@ -503,10 +495,7 @@ export const AssessmentReportsScreen: React.FC<AssessmentReportsScreenProps> = (
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              cursor: rebaRecords.length > 0 ? 'pointer' : 'default',
-              transition: 'all 0.2s ease',
             }}
-            title={rebaRecords.length > 0 ? (isEng ? 'Click to view full REBA Worksheet' : 'Klik untuk melihat Lembar Kerja REBA Lengkap') : undefined}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div
@@ -528,44 +517,23 @@ export const AssessmentReportsScreen: React.FC<AssessmentReportsScreenProps> = (
                   Penilaian REBA (Postur Kerja)
                 </div>
                 <div style={{ fontSize: 11, color: '#64748B' }}>
-                  Rapid Entire Body Assessment {rebaRecords.length > 0 && '• Klik untuk buka Worksheet'}
+                  Rapid Entire Body Assessment
                 </div>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              {rebaRecords.length > 0 && (
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 10.5,
-                    fontWeight: 700,
-                    color: '#0284C7',
-                    backgroundColor: '#FFFFFF',
-                    border: '1px solid #BAE6FD',
-                    padding: '3px 8px',
-                    borderRadius: 8,
-                  }}
-                >
-                  <FileSpreadsheet size={13} />
-                  Worksheet
-                </span>
-              )}
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: 800,
-                  color: '#0284C7',
-                  backgroundColor: '#E0F2FE',
-                  padding: '4px 10px',
-                  borderRadius: 12,
-                }}
-              >
-                {rebaRecords.length > 0 ? `${rebaRecords.length} Sesi` : '2 Sesi'}
-              </span>
-            </div>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 800,
+                color: '#0284C7',
+                backgroundColor: '#E0F2FE',
+                padding: '4px 10px',
+                borderRadius: 12,
+              }}
+            >
+              {rebaRecords.length > 0 ? `${rebaRecords.length} Sesi` : '2 Sesi'}
+            </span>
           </div>
 
           {/* Method 2: NBM */}
@@ -648,14 +616,6 @@ export const AssessmentReportsScreen: React.FC<AssessmentReportsScreenProps> = (
           zIndex: 0,
         }}
       />
-      {/* Modal Worksheet */}
-      {selectedReba && (
-        <RebaWorksheetModal
-          record={selectedReba}
-          onClose={() => setSelectedReba(null)}
-          lang={lang}
-        />
-      )}
     </div>
   );
 };

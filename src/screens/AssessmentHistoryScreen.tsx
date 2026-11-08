@@ -13,10 +13,8 @@ import {
   AlertCircle,
   Plus,
   X,
-  FileSpreadsheet,
 } from 'lucide-react';
 import { RebaAssessmentRecord, NbmAssessmentRecord } from '../types';
-import { RebaWorksheetModal } from '../components/RebaWorksheetModal';
 
 interface AssessmentHistoryScreenProps {
   rebaRecords: RebaAssessmentRecord[];
@@ -44,7 +42,6 @@ export const AssessmentHistoryScreen: React.FC<AssessmentHistoryScreenProps> = (
     type: 'REBA' | 'NBM';
     data: any;
   } | null>(null);
-  const [worksheetRecord, setWorksheetRecord] = useState<RebaAssessmentRecord | null>(null);
   const [showNewDialog, setShowNewDialog] = useState(false);
 
   // Combine & sort by date descending
@@ -883,34 +880,6 @@ export const AssessmentHistoryScreen: React.FC<AssessmentHistoryScreenProps> = (
               </p>
             </div>
 
-            {selectedRecord.type === 'REBA' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setWorksheetRecord(selectedRecord.data as RebaAssessmentRecord);
-                }}
-                style={{
-                  width: '100%',
-                  height: 44,
-                  borderRadius: 12,
-                  border: '1.5px solid #0284C7',
-                  backgroundColor: '#E0F2FE',
-                  color: '#0284C7',
-                  fontSize: 13,
-                  fontWeight: 800,
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 8,
-                  marginBottom: 10,
-                }}
-              >
-                <FileSpreadsheet size={16} />
-                {isEng ? 'View REBA Worksheet & Tables' : 'Buka Lembar Kerja REBA (Worksheet Matriks)'}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => setSelectedRecord(null)}
@@ -931,14 +900,6 @@ export const AssessmentHistoryScreen: React.FC<AssessmentHistoryScreenProps> = (
           </div>
         </div>,
         document.body
-      )}
-
-      {worksheetRecord && (
-        <RebaWorksheetModal
-          record={worksheetRecord}
-          onClose={() => setWorksheetRecord(null)}
-          lang={lang}
-        />
       )}
     </div>
   );

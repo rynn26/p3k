@@ -47,7 +47,6 @@ import {
   Check,
 } from 'lucide-react';
 import { exportAllDataToExcel, exportSingleCategoryToExcel } from '../utils/excelExport';
-import { RebaWorksheetModal } from '../components/RebaWorksheetModal';
 
 interface AdminManagementScreenProps {
   onBackToHome: () => void;
@@ -108,8 +107,6 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [showHelpModal, setShowHelpModal] = useState<boolean>(false);
   const [showLogoutModal, setShowLogoutModal] = useState<boolean>(false);
   const [showExportModal, setShowExportModal] = useState<boolean>(false);
-  const [selectedWorksheetRecord, setSelectedWorksheetRecord] = useState<any | null>(null);
-  const [showWorksheetSelector, setShowWorksheetSelector] = useState<boolean>(false);
   const [showCredentialsModal, setShowCredentialsModal] = useState<boolean>(false);
   const [credentialsTab, setCredentialsTab] = useState<'workers' | 'requests'>('workers');
   const [credentialsSearch, setCredentialsSearch] = useState<string>('');
@@ -4120,60 +4117,6 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                     <ChevronRight size={18} color="#64748B" />
                   </button>
 
-                  {/* Option 2.5: REBA Worksheet with Circled Matrices */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (fReba.length === 0) {
-                        alert(isEng ? 'No REBA assessments recorded yet.' : 'Belum ada data asesmen REBA yang tersimpan.');
-                        return;
-                      }
-                      if (fReba.length === 1) {
-                        setSelectedWorksheetRecord(fReba[0]);
-                      } else {
-                        setShowWorksheetSelector(true);
-                      }
-                    }}
-                    style={{
-                      padding: '13px 14px',
-                      borderRadius: 12,
-                      border: '2px solid #0284C7',
-                      backgroundColor: '#F0F9FF',
-                      textAlign: 'left',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-                        <span style={{ fontSize: 13, fontWeight: 800, color: '#0284C7' }}>
-                          {isEng ? '📄 REBA Worksheet (Circled Matrices / PDF)' : '📄 Lembar Kerja REBA (Worksheet Matriks / PDF)'}
-                        </span>
-                        <span
-                          style={{
-                            fontSize: 9.5,
-                            fontWeight: 800,
-                            backgroundColor: '#0284C7',
-                            color: '#FFFFFF',
-                            padding: '1px 6px',
-                            borderRadius: 4,
-                          }}
-                        >
-                          {isEng ? 'NEW FEATURE' : 'FITUR BARU'}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 10.5, color: '#334155' }}>
-                        {isEng
-                          ? `Table A, B, C with circled scores & printable official PDF (${fReba.length} assessments in ${targetLabel})`
-                          : `Tabel A, B, C dengan skor dilingkari & cetak dokumen resmi REBA (${fReba.length} asesmen di ${targetLabel})`}
-                      </div>
-                    </div>
-                    <ChevronRight size={18} color="#0284C7" />
-                  </button>
-
                   {/* Option 3: REBA Only */}
                   <button
                     type="button"
@@ -5061,134 +5004,6 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             </button>
           </div>
         </div>
-      )}
-
-      {/* ==================== MODAL: SELECTOR PEKERJA UNTUK WORKSHEET REBA ==================== */}
-      {showWorksheetSelector && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            backgroundColor: 'rgba(15, 23, 42, 0.65)',
-            backdropFilter: 'blur(4px)',
-            zIndex: 10000,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 16,
-          }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowWorksheetSelector(false);
-          }}
-        >
-          <div
-            style={{
-              maxWidth: 520,
-              width: '100%',
-              maxHeight: '85vh',
-              backgroundColor: '#FFFFFF',
-              borderRadius: 20,
-              padding: 20,
-              boxShadow: '0 20px 50px rgba(0,0,0,0.25)',
-              display: 'flex',
-              flexDirection: 'column',
-              overflow: 'hidden',
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div>
-                <h3 style={{ fontSize: 16, fontWeight: 900, color: '#0F172A', margin: 0 }}>
-                  {isEng ? 'Select REBA Assessment' : 'Pilih Sesi Asesmen REBA'}
-                </h3>
-                <p style={{ fontSize: 11, color: '#64748B', margin: '3px 0 0 0' }}>
-                  {isEng ? 'Choose which worker to view worksheet' : 'Pilih pekerja untuk melihat dan mencetak lembar kerja'}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowWorksheetSelector(false)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, color: '#64748B' }}
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div style={{ overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: 8, paddingRight: 4 }}>
-              {rebaAssessments.map((r, idx) => {
-                const prof = r.profiles || workers.find((w) => w.id === r.user_id) || {};
-                const wName = prof.full_name || r.worker_name || 'Pekerja';
-                const cName = prof.company_name || r.company_name || '-';
-                const dName = prof.department_name || r.department_name || '-';
-                const score = r.final_score || 0;
-                const riskColor = score > 10 ? '#EF4444' : (score > 7 ? '#F97316' : (score > 3 ? '#F59E0B' : '#10B981'));
-
-                return (
-                  <div
-                    key={r.id || idx}
-                    onClick={() => {
-                      setSelectedWorksheetRecord({
-                        ...r,
-                        workerName: wName,
-                        companyName: cName,
-                        departmentName: dName,
-                      });
-                      setShowWorksheetSelector(false);
-                      setShowExportModal(false);
-                    }}
-                    style={{
-                      padding: '12px 14px',
-                      borderRadius: 12,
-                      border: '1px solid #E2E8F0',
-                      backgroundColor: '#F8FAFC',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      transition: 'all 0.15s ease',
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
-                        {wName}
-                      </div>
-                      <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                        {cName} • {dName} • {r.assessed_at ? new Date(r.assessed_at).toLocaleDateString('id-ID') : '-'}
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span
-                        style={{
-                          fontSize: 12,
-                          fontWeight: 900,
-                          color: riskColor,
-                          backgroundColor: `${riskColor}1A`,
-                          padding: '3px 8px',
-                          borderRadius: 8,
-                        }}
-                      >
-                        Skor: {score}
-                      </span>
-                      <ChevronRight size={16} color="#94A3B8" />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ==================== MODAL: FULL REBA WORKSHEET ==================== */}
-      {selectedWorksheetRecord && (
-        <RebaWorksheetModal
-          record={selectedWorksheetRecord}
-          workerName={selectedWorksheetRecord.workerName || selectedWorksheetRecord.profiles?.full_name || 'Pekerja'}
-          companyName={selectedWorksheetRecord.companyName || selectedWorksheetRecord.profiles?.company_name || 'Perusahaan'}
-          departmentName={selectedWorksheetRecord.departmentName || selectedWorksheetRecord.profiles?.department_name || 'Unit Kerja'}
-          onClose={() => setSelectedWorksheetRecord(null)}
-          lang={isEng ? 'ENG' : 'ID'}
-        />
       )}
     </div>
   );
