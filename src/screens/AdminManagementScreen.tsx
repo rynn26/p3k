@@ -47,6 +47,7 @@ import {
   Check,
   Eye,
   EyeOff,
+  HeartPulse,
 } from 'lucide-react';
 import { exportAllDataToExcel, exportSingleCategoryToExcel } from '../utils/excelExport';
 
@@ -83,6 +84,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   const [workers, setWorkers] = useState<UserProfile[]>([]);
   const [rebaAssessments, setRebaAssessments] = useState<any[]>([]);
   const [nbmAssessments, setNbmAssessments] = useState<any[]>([]);
+  const [healthRecords, setHealthRecords] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   // Search states
@@ -254,6 +256,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         workers,
         rebaAssessments,
         nbmAssessments,
+        healthRecords,
         companyFilter: selectedReportCompany,
         lang,
       });
@@ -268,7 +271,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     }
   };
 
-  const handleExportCategory = (category: 'workers' | 'reba' | 'nbm' | 'companies' | 'credentials') => {
+  const handleExportCategory = (category: 'workers' | 'health' | 'reba' | 'nbm' | 'companies' | 'credentials') => {
     try {
       exportSingleCategoryToExcel(category, {
         companies,
@@ -276,6 +279,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         workers,
         rebaAssessments,
         nbmAssessments,
+        healthRecords,
         companyFilter: selectedReportCompany,
         lang,
       });
@@ -387,11 +391,29 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
         .select('*')
         .order('created_at', { ascending: false });
 
+      const profileMap = new Map<string, UserProfile>();
       if (profErr) {
         console.error('Error fetching profiles:', profErr);
       } else if (profData) {
         setWorkers(profData);
+        profData.forEach((p) => {
+          if (p.id) profileMap.set(p.id, p);
+        });
       }
+
+      const attachWorkerProfile = (row: any) => {
+        const prof = row?.user_id ? profileMap.get(row.user_id) : undefined;
+        if (!prof) return row;
+        return {
+          ...row,
+          profiles: prof,
+          worker_name: prof.full_name || row.worker_name || '',
+          employee_id: prof.employee_id || row.employee_id || '',
+          company_name: prof.company_name || row.company_name || '',
+          department_name: prof.department_name || row.department_name || '',
+          job_role: prof.job_role || row.job_role || '',
+        };
+      };
 
       // 4. Fetch SEMUA data asesmen REBA dari database Supabase
       const { data: rebaData, error: rebaErr } = await supabase
@@ -402,7 +424,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
       if (rebaErr) {
         console.error('Error fetching REBA assessments:', rebaErr);
       } else if (rebaData) {
-        setRebaAssessments(rebaData);
+        setRebaAssessments(rebaData.map(attachWorkerProfile));
       }
 
       // 5. Fetch SEMUA data asesmen NBM dari database Supabase
@@ -414,7 +436,19 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
       if (nbmErr) {
         console.error('Error fetching NBM assessments:', nbmErr);
       } else if (nbmData) {
-        setNbmAssessments(nbmData);
+        setNbmAssessments(nbmData.map(attachWorkerProfile));
+      }
+
+      // 6. Fetch SEMUA data catatan kesehatan (health_records) dari database Supabase
+      const { data: healthData, error: healthErr } = await supabase
+        .from('health_records')
+        .select('*')
+        .order('recorded_at', { ascending: false });
+
+      if (healthErr) {
+        console.error('Error fetching health records:', healthErr);
+      } else if (healthData) {
+        setHealthRecords(healthData.map(attachWorkerProfile));
       }
     } catch (e) {
       console.error('loadAllAdminData error:', e);
@@ -742,6 +776,111 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     }
     return true;
   });
+
+  const reportScopeData = React.useMemo(() => {
+    const workerMap = new Map<string, UserProfile>();
+    workers.forEach((w) => {
+      if (w.id) workerMap.set(w.id, w);
+    });
+
+    const isFiltered = selectedReportCompany !== 'Semua' && selectedReportCompany.trim() !== '';
+    const targetLower = selectedReportCompany.toLowerCase().trim();
+    const resolveCompany = (item: any) =>
+      (item.company_name || item.profiles?.company_name || (item.user_id ? workerMap.get(item.user_id)?.company_name : '') || '')
+        .toString()
+        .toLowerCase()
+        .trim();
+
+    return {
+      isFiltered,
+      targetLabel: isFiltered ? selectedReportCompany : (isEng ? 'All Companies' : 'Semua Perusahaan'),
+      fWorkers: isFiltered
+        ? workers.filter((w) => (w.company_name || '').toLowerCase().trim() === targetLower)
+        : workers,
+      fHealth: isFiltered
+        ? healthRecords.filter((h) => resolveCompany(h) === targetLower)
+        : healthRecords,
+      fReba: isFiltered
+        ? rebaAssessments.filter((r) => resolveCompany(r) === targetLower)
+        : rebaAssessments,
+      fNbm: isFiltered
+        ? nbmAssessments.filter((n) => resolveCompany(n) === targetLower)
+        : nbmAssessments,
+      fCompanies: isFiltered
+        ? companies.filter((c) => (c.name || '').toLowerCase().trim() === targetLower)
+        : companies,
+      fDepts: isFiltered
+        ? departments.filter((d) => (d.company_name || '').toLowerCase().trim() === targetLower)
+        : departments,
+    };
+  }, [workers, healthRecords, rebaAssessments, nbmAssessments, companies, departments, selectedReportCompany, isEng]);
+
+  const renderCompanyScopeSelector = () => (
+    <div
+      style={{
+        backgroundColor: isPic ? '#F0FDF4' : '#F8FAFC',
+        border: `1.5px solid ${isPic ? '#86EFAC' : '#E2E8F0'}`,
+        borderRadius: 14,
+        padding: '12px 14px',
+        marginBottom: 4,
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span style={{ fontSize: 12, fontWeight: 800, color: '#0F172A' }}>
+            {isEng ? '🏢 Data Scope / Company' : '🏢 Lingkup Data Perusahaan'}
+          </span>
+          <span
+            style={{
+              fontSize: 9.5,
+              fontWeight: 800,
+              backgroundColor: isPic ? '#16A34A' : '#0284C7',
+              color: '#FFFFFF',
+              padding: '1px 6px',
+              borderRadius: 4,
+            }}
+          >
+            {isPic ? 'HAK AKSES PIC (TERKUNCI)' : 'ADMIN GLOBAL'}
+          </span>
+        </div>
+      </div>
+
+      {isPic ? (
+        <div style={{ fontSize: 12.5, fontWeight: 700, color: '#15803D' }}>
+          🔒 {userCompany || 'Perusahaan PIC'}
+          <div style={{ fontSize: 10.5, fontWeight: 500, color: '#475569', marginTop: 2 }}>
+            {isEng
+              ? 'Reports are restricted strictly to your company data.'
+              : 'Penarikan data laporan diisolasi khusus untuk data perusahaan Anda.'}
+          </div>
+        </div>
+      ) : (
+        <select
+          value={selectedReportCompany}
+          onChange={(e) => setSelectedReportCompany(e.target.value)}
+          style={{
+            width: '100%',
+            padding: '8px 10px',
+            borderRadius: 8,
+            border: '1px solid #CBD5E1',
+            fontSize: 12.5,
+            fontWeight: 700,
+            color: '#0F172A',
+            backgroundColor: '#FFFFFF',
+          }}
+        >
+          <option value="Semua">
+            {isEng ? '🌐 All Companies (Global / Complete)' : '🌐 Semua Perusahaan (Global / Lengkap)'}
+          </option>
+          {companies.map((c) => (
+            <option key={c.id} value={c.name}>
+              🏢 {c.name}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
 
   return (
     <div
@@ -2560,6 +2699,9 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                 </div>
               </div>
 
+              {/* Multi-Tenant Company Scope Selector */}
+              {renderCompanyScopeSelector()}
+
               {/* Big Action Button to open popup */}
               <div
                 onClick={() => setShowExportModal(true)}
@@ -2657,11 +2799,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                               borderRadius: 4,
                             }}
                           >
-                            LENGKAP
+                            {reportScopeData.isFiltered ? reportScopeData.targetLabel : 'LENGKAP'}
                           </span>
                         </div>
                         <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                          Pekerja, REBA, NBM, Instansi & Unit Kerja dalam 1 berkas
+                          Pekerja, Catatan Kesehatan, REBA, NBM, Instansi & Unit Kerja ({reportScopeData.targetLabel})
                         </div>
                       </div>
                     </div>
@@ -2699,10 +2841,51 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                       </div>
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
-                          Data Seluruh Pekerja
+                          {isEng ? 'Workers Data Only' : 'Data Pekerja'}
                         </div>
                         <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                          {workers.length} data profil pekerja terdaftar
+                          {reportScopeData.fWorkers.length} data profil pekerja ({reportScopeData.targetLabel})
+                        </div>
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#94A3B8" />
+                  </div>
+
+                  {/* Item 2b: Catatan Kesehatan Pekerja */}
+                  <div
+                    onClick={() => handleExportCategory('health')}
+                    style={{
+                      padding: '14px',
+                      borderRadius: 14,
+                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <div
+                        style={{
+                          width: 40,
+                          height: 40,
+                          borderRadius: 10,
+                          backgroundColor: '#FFE4E6',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: '#E11D48',
+                        }}
+                      >
+                        <HeartPulse size={20} />
+                      </div>
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 800, color: '#0F172A' }}>
+                          {isEng ? 'Worker Health Records' : 'Catatan Kesehatan Pekerja'}
+                        </div>
+                        <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                          {reportScopeData.fHealth.length} data BB, TB, IMT, olahraga, rokok & komorbiditas ({reportScopeData.targetLabel})
                         </div>
                       </div>
                     </div>
@@ -2743,7 +2926,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                           Hasil Asesmen Ergonomi REBA
                         </div>
                         <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                          {rebaAssessments.length} riwayat evaluasi postur kerja
+                          {reportScopeData.fReba.length} riwayat evaluasi postur kerja ({reportScopeData.targetLabel})
                         </div>
                       </div>
                     </div>
@@ -2784,7 +2967,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                           Hasil Nordic Body Map (NBM)
                         </div>
                         <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                          {nbmAssessments.length} riwayat keluhan otot/sendi tubuh
+                          {reportScopeData.fNbm.length} riwayat keluhan otot/sendi tubuh ({reportScopeData.targetLabel})
                         </div>
                       </div>
                     </div>
@@ -2825,7 +3008,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                           Instansi & Unit Kerja
                         </div>
                         <div style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
-                          {companies.length} instansi dan {departments.length} unit kerja
+                          {reportScopeData.fCompanies.length} instansi dan {reportScopeData.fDepts.length} unit kerja ({reportScopeData.targetLabel})
                         </div>
                       </div>
                     </div>
@@ -4036,85 +4219,13 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
             </div>
 
             {/* Multi-Tenant Company Scope Selector */}
-            <div
-              style={{
-                backgroundColor: isPic ? '#F0FDF4' : '#F8FAFC',
-                border: `1.5px solid ${isPic ? '#86EFAC' : '#E2E8F0'}`,
-                borderRadius: 14,
-                padding: '12px 14px',
-                marginBottom: 14,
-              }}
-            >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: '#0F172A' }}>
-                    {isEng ? '🏢 Data Scope / Company' : '🏢 Lingkup Data Perusahaan'}
-                  </span>
-                  <span
-                    style={{
-                      fontSize: 9.5,
-                      fontWeight: 800,
-                      backgroundColor: isPic ? '#16A34A' : '#0284C7',
-                      color: '#FFFFFF',
-                      padding: '1px 6px',
-                      borderRadius: 4,
-                    }}
-                  >
-                    {isPic ? 'HAK AKSES PIC (TERKUNCI)' : 'ADMIN GLOBAL'}
-                  </span>
-                </div>
-              </div>
-
-              {isPic ? (
-                <div style={{ fontSize: 12.5, fontWeight: 700, color: '#15803D' }}>
-                  🔒 {userCompany || 'Perusahaan PIC'}
-                  <div style={{ fontSize: 10.5, fontWeight: 500, color: '#475569', marginTop: 2 }}>
-                    {isEng
-                      ? 'Reports are restricted strictly to your company data.'
-                      : 'Penarikan data laporan diisolasi khusus untuk data perusahaan Anda.'}
-                  </div>
-                </div>
-              ) : (
-                <select
-                  value={selectedReportCompany}
-                  onChange={(e) => setSelectedReportCompany(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '8px 10px',
-                    borderRadius: 8,
-                    border: '1px solid #CBD5E1',
-                    fontSize: 12.5,
-                    fontWeight: 700,
-                    color: '#0F172A',
-                    backgroundColor: '#FFFFFF',
-                  }}
-                >
-                  <option value="Semua">
-                    {isEng ? '🌐 All Companies (Global / Complete)' : '🌐 Semua Perusahaan (Global / Lengkap)'}
-                  </option>
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      🏢 {c.name}
-                    </option>
-                  ))}
-                </select>
-              )}
+            <div style={{ marginBottom: 10 }}>
+              {renderCompanyScopeSelector()}
             </div>
 
             {/* Export Option Cards */}
             {(() => {
-              const isFiltered = selectedReportCompany !== 'Semua' && selectedReportCompany.trim() !== '';
-              const targetLower = selectedReportCompany.toLowerCase().trim();
-              const fWorkers = isFiltered
-                ? workers.filter((w) => (w.company_name || '').toLowerCase().trim() === targetLower)
-                : workers;
-              const fReba = isFiltered
-                ? rebaAssessments.filter((r) => (r.company_name || r.profiles?.company_name || '').toLowerCase().trim() === targetLower)
-                : rebaAssessments;
-              const fNbm = isFiltered
-                ? nbmAssessments.filter((n) => (n.company_name || n.profiles?.company_name || '').toLowerCase().trim() === targetLower)
-                : nbmAssessments;
-              const targetLabel = isFiltered ? selectedReportCompany : (isEng ? 'All Companies' : 'Semua Perusahaan');
+              const { isFiltered, fWorkers, fHealth, fReba, fNbm, targetLabel } = reportScopeData;
 
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 18 }}>
@@ -4155,8 +4266,8 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                       </div>
                       <div style={{ fontSize: 11, color: '#334155', lineHeight: 1.35 }}>
                         {isEng
-                          ? `Single workbook with 4 sheets for ${targetLabel}`
-                          : `1 file Excel berisi 4 Sheet lengkap untuk ${targetLabel}`}
+                          ? `Single workbook with 6 sheets (incl. Health Records) for ${targetLabel}`
+                          : `1 file Excel berisi 6 Sheet lengkap (termasuk Catatan Kesehatan) untuk ${targetLabel}`}
                       </div>
                     </div>
                     <ChevronRight size={18} color="#107C41" />
@@ -4187,6 +4298,36 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         {isEng
                           ? `Profiles and department details (${fWorkers.length} workers in ${targetLabel})`
                           : `Profil, NIK, jabatan & unit kerja (${fWorkers.length} pekerja di ${targetLabel})`}
+                      </div>
+                    </div>
+                    <ChevronRight size={18} color="#64748B" />
+                  </button>
+
+                  {/* Option 2b: Health Records Only */}
+                  <button
+                    type="button"
+                    onClick={() => handleExportCategory('health')}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      border: '1px solid #E2E8F0',
+                      backgroundColor: '#FFFFFF',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      transition: 'all 0.15s ease',
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0F172A', marginBottom: 2 }}>
+                        {isEng ? '❤️ Worker Health Records Only' : '❤️ Catatan Kesehatan Pekerja'}
+                      </div>
+                      <div style={{ fontSize: 10.5, color: '#64748B' }}>
+                        {isEng
+                          ? `BMI, weight, height, lifestyle & comorbidities (${fHealth.length} records in ${targetLabel})`
+                          : `BB, TB, IMT, olahraga, rokok & komorbiditas (${fHealth.length} catatan di ${targetLabel})`}
                       </div>
                     </div>
                     <ChevronRight size={18} color="#64748B" />

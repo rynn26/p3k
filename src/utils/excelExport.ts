@@ -7,6 +7,7 @@ export interface ExportExcelParams {
   workers: UserProfile[];
   rebaAssessments: any[];
   nbmAssessments: any[];
+  healthRecords?: any[];
   companyFilter?: string;
   lang?: 'ID' | 'ENG';
 }
@@ -40,26 +41,157 @@ function calculateAge(birthDateStr?: string | null): string {
   }
 }
 
+function parsePositiveNum(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function getBmiCategory(bmi: number | null, isEng: boolean = false): string {
+  if (bmi === null || !Number.isFinite(bmi) || bmi <= 0) return '-';
+  if (bmi < 18.5) return isEng ? 'Underweight' : 'Berat Kurang (Underweight)';
+  if (bmi < 23.0) return isEng ? 'Normal / Ideal' : 'Normal / Ideal';
+  if (bmi < 25.0) return isEng ? 'Overweight' : 'Kelebihan Berat (Overweight)';
+  return isEng ? 'Obesity' : 'Obesitas';
+}
+
+function buildWorkerMap(workers: UserProfile[]): Record<string, UserProfile> {
+  const map: Record<string, UserProfile> = {};
+  workers.forEach((w) => {
+    if (w.id) map[w.id] = w;
+  });
+  return map;
+}
+
+function resolveRecordCompany(item: any, workerMap: Record<string, UserProfile>): string {
+  const direct = item?.company_name;
+  const fromProfile = item?.profiles?.company_name;
+  const fromWorker = item?.user_id ? workerMap[item.user_id]?.company_name : '';
+  return (direct || fromProfile || fromWorker || '').toString().trim().toLowerCase();
+}
+
+function extractHealthMetrics(h: any, isEng: boolean = false) {
+  if (!h) {
+    return {
+      weight: '-' as string | number,
+      height: '-' as string | number,
+      bmi: '-' as string | number,
+      bmiCategory: '-',
+      idealWeight: '-' as string | number,
+      exercise: '-',
+      smoking: '-',
+      comorbidity: '-',
+    };
+  }
+  const wNum = parsePositiveNum(h.weight_kg);
+  const hNum = parsePositiveNum(h.height_cm);
+  let bmiNum = parsePositiveNum(h.bmi);
+  if (bmiNum === null && wNum !== null && hNum !== null) {
+    const hMeter = hNum / 100;
+    bmiNum = parseFloat((wNum / (hMeter * hMeter)).toFixed(2));
+  }
+  let idealNum = parsePositiveNum(h.ideal_weight_kg);
+  if (idealNum === null && hNum !== null && hNum > 100) {
+    idealNum = parseFloat(((hNum - 100) * 0.9).toFixed(1));
+  }
+  const comorbRaw = h.comorbidity ?? h.comorbidities;
+  const comorbidity = Array.isArray(comorbRaw)
+    ? (comorbRaw.length > 0 ? comorbRaw.join(', ') : '-')
+    : (comorbRaw ? String(comorbRaw).trim() || '-' : '-');
+
+  return {
+    weight: wNum !== null ? wNum : '-',
+    height: hNum !== null ? hNum : '-',
+    bmi: bmiNum !== null ? Number(bmiNum.toFixed(2)) : '-',
+    bmiCategory: getBmiCategory(bmiNum, isEng),
+    idealWeight: idealNum !== null ? Number(idealNum.toFixed(1)) : '-',
+    exercise: (h.exercise_frequency || '').toString().trim() || '-',
+    smoking: (h.smoking_habit || '').toString().trim() || '-',
+    comorbidity,
+  };
+}
+
 /**
  * Format data pekerja ke bentuk baris Excel
  */
-export function formatWorkersForExcel(workers: UserProfile[], isEng: boolean = false) {
-  return workers.map((w, idx) => ({
-    [isEng ? 'No' : 'No']: idx + 1,
-    [isEng ? 'Full Name' : 'Nama Lengkap']: w.full_name || '-',
-    [isEng ? 'Employee ID / NIK' : 'NIK / ID Pekerja']: w.employee_id || '-',
-    [isEng ? 'Company / Institution' : 'Instansi / Perusahaan']: w.company_name || '-',
-    [isEng ? 'Department / Unit' : 'Departemen / Unit Kerja']: w.department_name || '-',
-    [isEng ? 'Job Position' : 'Jabatan / Posisi']: w.job_role || '-',
-    [isEng ? 'System Role' : 'Peran Sistem']: w.role === 'admin' ? 'Administrator' : (w.role === 'pic' ? 'PIC Perusahaan' : 'Pekerja (User)'),
-    [isEng ? 'Gender' : 'Jenis Kelamin']: w.gender === 'male' || w.gender === 'Laki-laki' ? 'Laki-laki' : (w.gender === 'female' || w.gender === 'Perempuan' ? 'Perempuan' : (w.gender || '-')),
-    [isEng ? 'Age' : 'Usia']: calculateAge(w.birth_date),
-    [isEng ? 'Birth Date' : 'Tanggal Lahir']: w.birth_date ? formatDate(w.birth_date).split(' ')[0] : '-',
-    [isEng ? 'Education' : 'Pendidikan']: w.education || '-',
-    [isEng ? 'Join Date' : 'Masa Kerja / Tgl Masuk']: w.join_date ? formatDate(w.join_date).split(' ')[0] : '-',
-    [isEng ? 'Email' : 'Email']: w.email || '-',
-    [isEng ? 'Registered At' : 'Tanggal Terdaftar']: formatDate(w.created_at),
-  }));
+export function formatWorkersForExcel(
+  workers: UserProfile[],
+  isEng: boolean = false,
+  healthRecords: any[] = []
+) {
+  const healthByUserId: Record<string, any> = {};
+  healthRecords.forEach((h) => {
+    if (h?.user_id && !healthByUserId[h.user_id]) {
+      healthByUserId[h.user_id] = h;
+    }
+  });
+
+  return workers.map((w, idx) => {
+    const hm = extractHealthMetrics(w.id ? healthByUserId[w.id] : null, isEng);
+    return {
+      [isEng ? 'No' : 'No']: idx + 1,
+      [isEng ? 'Full Name' : 'Nama Lengkap']: w.full_name || '-',
+      [isEng ? 'Employee ID / NIK' : 'NIK / ID Pekerja']: w.employee_id || '-',
+      [isEng ? 'Company / Institution' : 'Instansi / Perusahaan']: w.company_name || '-',
+      [isEng ? 'Department / Unit' : 'Departemen / Unit Kerja']: w.department_name || '-',
+      [isEng ? 'Job Position' : 'Jabatan / Posisi']: w.job_role || '-',
+      [isEng ? 'System Role' : 'Peran Sistem']: w.role === 'admin' ? 'Administrator' : (w.role === 'pic' ? 'PIC Perusahaan' : 'Pekerja (User)'),
+      [isEng ? 'Gender' : 'Jenis Kelamin']: w.gender === 'male' || w.gender === 'Laki-laki' ? 'Laki-laki' : (w.gender === 'female' || w.gender === 'Perempuan' ? 'Perempuan' : (w.gender || '-')),
+      [isEng ? 'Age' : 'Usia']: calculateAge(w.birth_date),
+      [isEng ? 'Birth Date' : 'Tanggal Lahir']: w.birth_date ? formatDate(w.birth_date).split(' ')[0] : '-',
+      [isEng ? 'Education' : 'Pendidikan']: w.education || '-',
+      [isEng ? 'Join Date' : 'Masa Kerja / Tgl Masuk']: w.join_date ? formatDate(w.join_date).split(' ')[0] : '-',
+      [isEng ? 'Email' : 'Email']: w.email || '-',
+      [isEng ? 'Registered At' : 'Tanggal Terdaftar']: formatDate(w.created_at),
+      [isEng ? 'Weight (kg)' : 'Berat Badan (kg)']: hm.weight,
+      [isEng ? 'Height (cm)' : 'Tinggi Badan (cm)']: hm.height,
+      [isEng ? 'BMI' : 'IMT / BMI']: hm.bmi,
+      [isEng ? 'BMI Category' : 'Kategori IMT']: hm.bmiCategory,
+      [isEng ? 'Ideal Weight (kg)' : 'Berat Badan Ideal (kg)']: hm.idealWeight,
+      [isEng ? 'Exercise Frequency' : 'Frekuensi Olahraga']: hm.exercise,
+      [isEng ? 'Smoking Habit' : 'Kebiasaan Merokok']: hm.smoking,
+      [isEng ? 'Medical History / Comorbidities' : 'Riwayat Penyakit / Komorbiditas']: hm.comorbidity,
+    };
+  });
+}
+
+/**
+ * Format data catatan kesehatan pekerja ke bentuk baris Excel
+ */
+export function formatHealthRecordsForExcel(
+  healthList: any[],
+  workers: UserProfile[],
+  isEng: boolean = false
+) {
+  const workerMap = buildWorkerMap(workers);
+
+  return healthList.map((h, idx) => {
+    const prof = h.profiles || workerMap[h.user_id] || {};
+    const workerName = prof.full_name || h.worker_name || 'Pekerja';
+    const employeeId = prof.employee_id || h.employee_id || '-';
+    const compName = prof.company_name || h.company_name || '-';
+    const deptName = prof.department_name || h.department_name || '-';
+    const jobRole = prof.job_role || h.job_role || '-';
+    const hm = extractHealthMetrics(h, isEng);
+
+    return {
+      [isEng ? 'No' : 'No']: idx + 1,
+      [isEng ? 'Worker Name' : 'Nama Pekerja']: workerName,
+      [isEng ? 'Employee ID / NIK' : 'NIK / ID Pekerja']: employeeId,
+      [isEng ? 'Company' : 'Perusahaan / Instansi']: compName,
+      [isEng ? 'Department' : 'Departemen / Unit Kerja']: deptName,
+      [isEng ? 'Job Position' : 'Jabatan / Posisi']: jobRole,
+      [isEng ? 'Weight (kg)' : 'Berat Badan (kg)']: hm.weight,
+      [isEng ? 'Height (cm)' : 'Tinggi Badan (cm)']: hm.height,
+      [isEng ? 'BMI' : 'IMT / BMI']: hm.bmi,
+      [isEng ? 'BMI Category' : 'Kategori IMT']: hm.bmiCategory,
+      [isEng ? 'Ideal Weight (kg)' : 'Berat Badan Ideal (kg)']: hm.idealWeight,
+      [isEng ? 'Exercise Frequency' : 'Frekuensi Olahraga']: hm.exercise,
+      [isEng ? 'Smoking Habit' : 'Kebiasaan Merokok']: hm.smoking,
+      [isEng ? 'Medical History / Comorbidities' : 'Riwayat Penyakit / Komorbiditas']: hm.comorbidity,
+      [isEng ? 'Recorded At' : 'Tanggal Pencatatan']: formatDate(h.recorded_at || h.updated_at || h.created_at),
+    };
+  });
 }
 
 /**
@@ -212,6 +344,38 @@ function cleanCompanyName(name?: string): string {
   return name.trim().replace(/[^a-zA-Z0-9_\-]/g, '_');
 }
 
+function filterParamsByCompany(params: ExportExcelParams) {
+  const isFiltered = !!(
+    params.companyFilter &&
+    params.companyFilter.trim() &&
+    params.companyFilter.trim().toLowerCase() !== 'semua'
+  );
+  const targetLower = (params.companyFilter || '').trim().toLowerCase();
+  const allWorkerMap = buildWorkerMap(params.workers);
+  const healthList = params.healthRecords || [];
+
+  return {
+    filteredWorkers: isFiltered
+      ? params.workers.filter((w) => (w.company_name || '').trim().toLowerCase() === targetLower)
+      : params.workers,
+    filteredHealth: isFiltered
+      ? healthList.filter((h) => resolveRecordCompany(h, allWorkerMap) === targetLower)
+      : healthList,
+    filteredReba: isFiltered
+      ? params.rebaAssessments.filter((r) => resolveRecordCompany(r, allWorkerMap) === targetLower)
+      : params.rebaAssessments,
+    filteredNbm: isFiltered
+      ? params.nbmAssessments.filter((n) => resolveRecordCompany(n, allWorkerMap) === targetLower)
+      : params.nbmAssessments,
+    filteredCompanies: isFiltered
+      ? params.companies.filter((c) => (c.name || '').trim().toLowerCase() === targetLower)
+      : params.companies,
+    filteredDepts: isFiltered
+      ? params.departments.filter((d) => (d.company_name || '').trim().toLowerCase() === targetLower)
+      : params.departments,
+  };
+}
+
 /**
  * Export Semua Data ke satu file Excel multi-sheet (.xlsx)
  */
@@ -219,56 +383,41 @@ export function exportAllDataToExcel(params: ExportExcelParams) {
   const isEng = params.lang === 'ENG';
   const wb = XLSX.utils.book_new();
 
-  const isFiltered = !!(params.companyFilter && params.companyFilter.trim() && params.companyFilter.trim().toLowerCase() !== 'semua');
-  const targetLower = (params.companyFilter || '').trim().toLowerCase();
+  const {
+    filteredWorkers,
+    filteredHealth,
+    filteredReba,
+    filteredNbm,
+    filteredCompanies,
+    filteredDepts,
+  } = filterParamsByCompany(params);
 
-  const filteredWorkers = isFiltered
-    ? params.workers.filter((w) => (w.company_name || '').trim().toLowerCase() === targetLower)
-    : params.workers;
-
-  const filteredReba = isFiltered
-    ? params.rebaAssessments.filter((r) => {
-        const c = (r.company_name || r.profiles?.company_name || '').trim().toLowerCase();
-        return c === targetLower;
-      })
-    : params.rebaAssessments;
-
-  const filteredNbm = isFiltered
-    ? params.nbmAssessments.filter((n) => {
-        const c = (n.company_name || n.profiles?.company_name || '').trim().toLowerCase();
-        return c === targetLower;
-      })
-    : params.nbmAssessments;
-
-  const filteredCompanies = isFiltered
-    ? params.companies.filter((c) => (c.name || '').trim().toLowerCase() === targetLower)
-    : params.companies;
-
-  const filteredDepts = isFiltered
-    ? params.departments.filter((d) => (d.company_name || '').trim().toLowerCase() === targetLower)
-    : params.departments;
-
-  // 1. Sheet Data Pekerja
-  const workersData = formatWorkersForExcel(filteredWorkers, isEng);
+  // 1. Sheet Data Pekerja (dilengkapi ringkasan catatan kesehatan)
+  const workersData = formatWorkersForExcel(filteredWorkers, isEng, filteredHealth);
   const wsWorkers = XLSX.utils.json_to_sheet(workersData.length > 0 ? workersData : [{ Info: 'Tidak ada data pekerja' }]);
   XLSX.utils.book_append_sheet(wb, wsWorkers, isEng ? 'Workers Data' : 'Data Pekerja');
 
-  // 2. Sheet Asesmen REBA
-  const rebaData = formatRebaForExcel(filteredReba, filteredWorkers, isEng);
+  // 2. Sheet Catatan Kesehatan
+  const healthData = formatHealthRecordsForExcel(filteredHealth, params.workers, isEng);
+  const wsHealth = XLSX.utils.json_to_sheet(healthData.length > 0 ? healthData : [{ Info: 'Tidak ada data catatan kesehatan' }]);
+  XLSX.utils.book_append_sheet(wb, wsHealth, isEng ? 'Health Records' : 'Catatan Kesehatan');
+
+  // 3. Sheet Asesmen REBA
+  const rebaData = formatRebaForExcel(filteredReba, params.workers, isEng);
   const wsReba = XLSX.utils.json_to_sheet(rebaData.length > 0 ? rebaData : [{ Info: 'Tidak ada data asesmen REBA' }]);
   XLSX.utils.book_append_sheet(wb, wsReba, isEng ? 'REBA Assessments' : 'Asesmen REBA');
 
-  // 3. Sheet Asesmen NBM
-  const nbmData = formatNbmForExcel(filteredNbm, filteredWorkers, isEng);
+  // 4. Sheet Asesmen NBM
+  const nbmData = formatNbmForExcel(filteredNbm, params.workers, isEng);
   const wsNbm = XLSX.utils.json_to_sheet(nbmData.length > 0 ? nbmData : [{ Info: 'Tidak ada data asesmen NBM' }]);
   XLSX.utils.book_append_sheet(wb, wsNbm, isEng ? 'NBM Assessments' : 'Asesmen NBM');
 
-  // 4. Sheet Instansi & Unit Kerja
+  // 5. Sheet Instansi & Unit Kerja
   const compData = formatCompaniesForExcel(filteredCompanies, filteredDepts, isEng);
   const wsComp = XLSX.utils.json_to_sheet(compData.length > 0 ? compData : [{ Info: 'Tidak ada data instansi' }]);
   XLSX.utils.book_append_sheet(wb, wsComp, isEng ? 'Companies & Depts' : 'Instansi & Unit');
 
-  // 5. Sheet Akun & Kredensial Login
+  // 6. Sheet Akun & Kredensial Login
   const credsData = formatLoginCredentialsForExcel(filteredWorkers, isEng);
   const wsCreds = XLSX.utils.json_to_sheet(credsData.length > 0 ? credsData : [{ Info: 'Tidak ada data kredensial' }]);
   XLSX.utils.book_append_sheet(wb, wsCreds, isEng ? 'Login & Credentials' : 'Akun & Kredensial Login');
@@ -284,10 +433,10 @@ export function exportAllDataToExcel(params: ExportExcelParams) {
 }
 
 /**
- * Export data spesifik berdasarkan jenis (workers / reba / nbm / companies)
+ * Export data spesifik berdasarkan jenis (workers / health / reba / nbm / companies / credentials)
  */
 export function exportSingleCategoryToExcel(
-  category: 'workers' | 'reba' | 'nbm' | 'companies' | 'credentials',
+  category: 'workers' | 'health' | 'reba' | 'nbm' | 'companies' | 'credentials',
   params: ExportExcelParams
 ) {
   const isEng = params.lang === 'ENG';
@@ -297,54 +446,41 @@ export function exportSingleCategoryToExcel(
   const dateSuffix = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
   const compTag = cleanCompanyName(params.companyFilter);
 
-  const isFiltered = !!(params.companyFilter && params.companyFilter.trim() && params.companyFilter.trim().toLowerCase() !== 'semua');
-  const targetLower = (params.companyFilter || '').trim().toLowerCase();
-
-  const filteredWorkers = isFiltered
-    ? params.workers.filter((w) => (w.company_name || '').trim().toLowerCase() === targetLower)
-    : params.workers;
-
-  const filteredReba = isFiltered
-    ? params.rebaAssessments.filter((r) => {
-        const c = (r.company_name || r.profiles?.company_name || '').trim().toLowerCase();
-        return c === targetLower;
-      })
-    : params.rebaAssessments;
-
-  const filteredNbm = isFiltered
-    ? params.nbmAssessments.filter((n) => {
-        const c = (n.company_name || n.profiles?.company_name || '').trim().toLowerCase();
-        return c === targetLower;
-      })
-    : params.nbmAssessments;
-
-  const filteredCompanies = isFiltered
-    ? params.companies.filter((c) => (c.name || '').trim().toLowerCase() === targetLower)
-    : params.companies;
-
-  const filteredDepts = isFiltered
-    ? params.departments.filter((d) => (d.company_name || '').trim().toLowerCase() === targetLower)
-    : params.departments;
+  const {
+    filteredWorkers,
+    filteredHealth,
+    filteredReba,
+    filteredNbm,
+    filteredCompanies,
+    filteredDepts,
+  } = filterParamsByCompany(params);
 
   let fileName = '';
 
   switch (category) {
     case 'workers': {
-      const data = formatWorkersForExcel(filteredWorkers, isEng);
+      const data = formatWorkersForExcel(filteredWorkers, isEng, filteredHealth);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'Workers Data' : 'Data Pekerja');
       fileName = `HERU_Pekerja_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
+    case 'health': {
+      const data = formatHealthRecordsForExcel(filteredHealth, params.workers, isEng);
+      const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
+      XLSX.utils.book_append_sheet(wb, ws, isEng ? 'Health Records' : 'Catatan Kesehatan');
+      fileName = `HERU_Catatan_Kesehatan_${compTag}_${dateSuffix}.xlsx`;
+      break;
+    }
     case 'reba': {
-      const data = formatRebaForExcel(filteredReba, filteredWorkers, isEng);
+      const data = formatRebaForExcel(filteredReba, params.workers, isEng);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'REBA Assessments' : 'Asesmen REBA');
       fileName = `HERU_REBA_${compTag}_${dateSuffix}.xlsx`;
       break;
     }
     case 'nbm': {
-      const data = formatNbmForExcel(filteredNbm, filteredWorkers, isEng);
+      const data = formatNbmForExcel(filteredNbm, params.workers, isEng);
       const ws = XLSX.utils.json_to_sheet(data.length > 0 ? data : [{ Info: 'Tidak ada data' }]);
       XLSX.utils.book_append_sheet(wb, ws, isEng ? 'NBM Assessments' : 'Asesmen NBM');
       fileName = `HERU_NBM_${compTag}_${dateSuffix}.xlsx`;
