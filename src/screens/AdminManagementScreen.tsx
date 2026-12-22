@@ -145,16 +145,23 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
     return unsubscribe;
   }, []);
 
+  const getSyncedEmail = (worker: UserProfile): string => (worker.email || '').trim();
+
   const handleSendWorkerPasswordReset = async (worker: UserProfile) => {
-    const targetEmail =
-      worker.email ||
-      (worker.employee_id
-        ? `${worker.employee_id.toLowerCase()}@heruk3.id`
-        : `${(worker.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+    const targetEmail = getSyncedEmail(worker);
+    if (!targetEmail) {
+      setToastMsg(
+        isEng
+          ? 'Worker login email is not synced in profiles yet. Run sync_profiles_email.sql in Supabase.'
+          : 'Email login pekerja belum tersinkron di profiles. Jalankan supabase/sync_profiles_email.sql di Supabase SQL Editor.'
+      );
+      setTimeout(() => setToastMsg(null), 4000);
+      return;
+    }
 
     setResettingUserId(worker.id);
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail.trim());
+      const { error } = await supabase.auth.resetPasswordForEmail(targetEmail);
       if (error) throw error;
       setToastMsg(`Tautan reset sandi berhasil dikirim ke ${targetEmail}`);
       setTimeout(() => setToastMsg(null), 3000);
@@ -175,11 +182,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
   };
 
   const handleCopyWorkerCredentials = (worker: UserProfile) => {
-    const email =
-      worker.email ||
-      (worker.employee_id
-        ? `${worker.employee_id.toLowerCase()}@heruk3.id`
-        : `${(worker.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+    const email = getSyncedEmail(worker) || 'Email belum tersinkron';
     const pass = worker.plain_password || '123456';
     const text = `Nama: ${worker.full_name || '-'}\nNIK: ${worker.employee_id || '-'}\nEmail/Login: ${email}\nKata Sandi: ${pass}\nPerusahaan: ${worker.company_name || '-'}\nUnit Kerja: ${worker.department_name || '-'}\nRole: ${worker.role || 'user'}`;
     navigator.clipboard.writeText(text);
@@ -194,23 +197,27 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
       return;
     }
 
-    setIsSavingPassword(true);
-    const targetEmail =
-      passwordEditTarget.email ||
-      (passwordEditTarget.employee_id
-        ? `${passwordEditTarget.employee_id.toLowerCase()}@heruk3.id`
-        : `${(passwordEditTarget.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+    const targetEmail = getSyncedEmail(passwordEditTarget);
+    if (!targetEmail) {
+      alert(
+        isEng
+          ? 'Cannot update password because this worker email is not synced in profiles yet. Run supabase/sync_profiles_email.sql in Supabase SQL Editor first.'
+          : 'Gagal ubah sandi: Email asli pekerja belum tersinkron di tabel profiles. Jalankan supabase/sync_profiles_email.sql di Supabase SQL Editor terlebih dahulu.'
+      );
+      return;
+    }
 
+    setIsSavingPassword(true);
     try {
-      // 1. Panggil RPC reset_password_without_email
-      try {
-        await supabase.rpc('reset_password_without_email', {
-          target_email: targetEmail.trim(),
-          new_password: newPlainPassword.trim(),
-          master_pin: '123456',
-        });
-      } catch (rpcErr) {
-        console.warn('RPC reset_password_without_email error:', rpcErr);
+      // 1. Panggil RPC reset_password_without_email dan pastikan berhasil di auth.users
+      const { data: rpcData, error: rpcErr } = await supabase.rpc('reset_password_without_email', {
+        target_email: targetEmail,
+        new_password: newPlainPassword.trim(),
+        master_pin: '123456',
+      });
+      if (rpcErr) throw rpcErr;
+      if (rpcData && rpcData.success === false) {
+        throw new Error(rpcData.message || 'Gagal memperbarui kata sandi pada Supabase Auth.');
       }
 
       // 2. Update plain_password langsung di profiles
@@ -2062,7 +2069,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {worker.email || (worker.employee_id ? `${worker.employee_id.toLowerCase()}@heruk3.id` : 'Belum sinkron')}
+                          {(worker.email || '').trim() || 'Email belum tersinkron'}
                         </span>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
@@ -4858,11 +4865,11 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                 }
 
                 return filtered.map((w) => {
-                  const email =
-                    w.email ||
-                    (w.employee_id
-                      ? `${w.employee_id.toLowerCase()}@heruk3.id`
-                      : `${(w.full_name || 'pekerja').toLowerCase().replace(/[^a-z0-9]/g, '')}@heruk3.id`);
+                  const syncedEmail = getSyncedEmail(w);
+                  const hasEmail = syncedEmail.length > 0;
+                  const emailLabel = hasEmail
+                    ? syncedEmail
+                    : (isEng ? 'Email not synced (run sync_profiles_email.sql)' : 'Email belum tersinkron (jalankan SQL sync email)');
                   const isResetting = resettingUserId === w.id;
 
                   return (
@@ -4937,40 +4944,42 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
-                          <Mail size={13} color="#0D9488" style={{ flexShrink: 0 }} />
+                          <Mail size={13} color={hasEmail ? '#0D9488' : '#D97706'} style={{ flexShrink: 0 }} />
                           <span
                             style={{
                               fontSize: 11.5,
                               fontWeight: 700,
-                              color: '#1E293B',
+                              color: hasEmail ? '#1E293B' : '#B45309',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
                               whiteSpace: 'nowrap',
                             }}
                           >
-                            {email}
+                            {emailLabel}
                           </span>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            navigator.clipboard.writeText(email);
-                            setToastMsg(`Email ${email} disalin`);
-                            setTimeout(() => setToastMsg(null), 2000);
-                          }}
-                          title="Salin Email"
-                          style={{
-                            border: 'none',
-                            backgroundColor: 'transparent',
-                            color: '#64748B',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            padding: 2,
-                          }}
-                        >
-                          <Copy size={13} />
-                        </button>
+                        {hasEmail && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              navigator.clipboard.writeText(syncedEmail);
+                              setToastMsg(`Email ${syncedEmail} disalin`);
+                              setTimeout(() => setToastMsg(null), 2000);
+                            }}
+                            title="Salin Email"
+                            style={{
+                              border: 'none',
+                              backgroundColor: 'transparent',
+                              color: '#64748B',
+                              cursor: 'pointer',
+                              display: 'flex',
+                              alignItems: 'center',
+                              padding: 2,
+                            }}
+                          >
+                            <Copy size={13} />
+                          </button>
+                        )}
                       </div>
 
                       {/* Box Password / Kata Sandi */}
@@ -5430,10 +5439,7 @@ export const AdminManagementScreen: React.FC<AdminManagementScreenProps> = ({
                 {passwordEditTarget.full_name || 'Pekerja'}
               </div>
               <div style={{ fontSize: 11.5, color: '#64748B', fontFamily: 'monospace' }}>
-                {passwordEditTarget.email ||
-                  (passwordEditTarget.employee_id
-                    ? `${passwordEditTarget.employee_id.toLowerCase()}@heruk3.id`
-                    : '-')}
+                {getSyncedEmail(passwordEditTarget) || 'Email belum tersinkron'}
               </div>
             </div>
 
